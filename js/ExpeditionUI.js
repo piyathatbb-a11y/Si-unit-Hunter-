@@ -13,9 +13,9 @@ const randomSeed = () => {
 };
 const getLanguage = () => {
   try {
-    return localStorage.getItem('unitHunterLanguage') === 'en' ? 'en' : 'th';
+    return localStorage.getItem('unitHunterLanguage') === 'th' ? 'th' : 'en';
   } catch {
-    return 'th';
+    return 'en';
   }
 };
 const locale = (thai, english = thai) => {
@@ -156,7 +156,7 @@ export class ExpeditionUI {
     this.motionTripStage = 'ready';
     const daily = this.mode !== 'normal';
     const seed = daily ? `${RULESET}:${QTE.version}:${date}:${this.topic}` : `${Date.now()}:${randomSeed()}`;
-    this.game = new Expedition({ seed, topic: this.topic, ranked, dateKey: daily ? date : '' });
+    this.game = new Expedition({ seed, topic: this.topic, ranked, dateKey: daily ? date : '', language: getLanguage() });
     this.game.s.daily = daily;
     const learning = this.store.archive().learning[this.topic];
     if (Array.isArray(learning?.mistakes)) this.game.s.priorMistakes = learning.mistakes.filter(p => Array.isArray(p) && p.length === 2);
@@ -190,6 +190,7 @@ export class ExpeditionUI {
     if (action === 'resume') {
       try { this.game = Expedition.restore(this.saved); }
       catch { this.saved = null; this.notice = 'ข้อมูลรอบเก่าใช้ไม่ได้ กรุณาเริ่มรอบใหม่'; }
+      this.game?.setLanguage(getLanguage());
       this.persist(); this.render(); return;
     }
     if (action === 'new') { this.game = null; this.saved = this.store.load(); this.render(); return; }

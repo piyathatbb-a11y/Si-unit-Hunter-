@@ -214,6 +214,34 @@ test('wrong answer resolves BAD immediately, shows explanation and enforces 3 se
   assert.equal(g.s.turn, 'enemy');
 });
 
+test('offline wrong answers resolve once and require no network request', () => {
+  const oldFetch = globalThis.fetch;
+  const oldNavigator = Object.getOwnPropertyDescriptor(globalThis, 'navigator');
+  let requests = 0;
+  globalThis.fetch = () => { requests++; throw new Error('offline'); };
+  Object.defineProperty(globalThis, 'navigator', { configurable: true, value: { onLine: false } });
+  try {
+    for (let i = 0; i < 50; i++) {
+      const game = new Expedition({ seed: `offline-${i}`, now: 1000 });
+      game.enter('0-1');
+      game.chooseSkill('basic');
+      const q = game.s.question;
+      assert.equal(game.answer((q.correct + 1) % 4, 2000), false);
+      assert.equal(game.s.phase, 'feedback');
+      assert.equal(game.s.total, 1);
+      const hp = game.s.enemy.hp;
+      assert.equal(game.answer(q.correct, 2001), false);
+      assert.equal(game.s.enemy.hp, hp);
+      assert.equal(game.s.total, 1);
+    }
+    assert.equal(requests, 0);
+  } finally {
+    globalThis.fetch = oldFetch;
+    if (oldNavigator) Object.defineProperty(globalThis, 'navigator', oldNavigator);
+    else delete globalThis.navigator;
+  }
+});
+
 test('correct question with failed QTE still counts as correct learning', () => {
   const g = battle(); g.chooseSkill('basic'); correct(g, 'BAD');
   assert.equal(g.s.correct, 1);

@@ -33,8 +33,11 @@ test('actual main entry point initializes and hub buttons open the new expeditio
     new Element(tag[1], attrs);
   }
   const match = (element, selector) => selector.startsWith('.') ? selector.slice(1).split('.').every(c => element.classList.contains(c)) : selector.startsWith('[') ? selector.slice(1, -1) in element.attributes : false;
-  const memory = new Map();
-  globalThis.localStorage = { getItem: k => memory.get(k) ?? null, setItem: (k, v) => memory.set(k, v) };
+  globalThis.localStorage = {
+    getItem() { throw new Error('storage disabled'); },
+    setItem() { throw new Error('storage disabled'); },
+    removeItem() { throw new Error('storage disabled'); }
+  };
   globalThis.document = {
     createElement: tag => new Element(tag),
     getElementById: id => elements.find(e => e.id === id),

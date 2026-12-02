@@ -84,21 +84,21 @@ export class SpriteRenderer {
   async checkSpritesExist(id) {
     const config = SPRITE_CONFIGS[id];
     if (!config) return false;
-    const firstFrame = getSpritePath(id, 'idle', 1);
-    try {
-      return await new Promise(resolve => {
-        const img = new Image();
-        img.onload = () => resolve(true);
-        img.onerror = () => {
-          console.warn(`SpriteRenderer: failed to load sprite frame ${firstFrame}`);
-          resolve(false);
-        };
-        img.src = firstFrame;
-      });
-    } catch (err) {
-      console.warn('SpriteRenderer: checkSpritesExist error', err);
+    const frames = Object.entries(config.states || {}).flatMap(([state, stateConfig]) =>
+      Array.from({ length: stateConfig.frames }, (_, index) => getSpritePath(id, state, index + 1))
+    );
+    const results = await Promise.all(frames.map(path => new Promise(resolve => {
+      const img = new Image();
+      img.onload = () => resolve(true);
+      img.onerror = () => resolve(false);
+      img.src = path;
+    })));
+    const missingIndex = results.indexOf(false);
+    if (missingIndex !== -1) {
+      console.warn(`SpriteRenderer: incomplete animation for ${id}; missing ${frames[missingIndex]}`);
       return false;
     }
+    return true;
   }
 
   hashStringToHue(str) {

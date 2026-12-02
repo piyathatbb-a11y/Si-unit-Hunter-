@@ -38,12 +38,12 @@ const UNITS = {
 const QUESTION_FORMATS = ['convert', 'reverse', 'compare', 'word-problem'];
 const AI_QUESTION_FORMATS = [...QUESTION_FORMATS, 'diagram-math', 'motion-trip'];
 const WORD_PROBLEM_CONTEXTS = {
-  length: ['A hiking trail is', 'A road section measures', 'A cable has a length of'],
-  mass: ['A package has a mass of', 'A science sample has a mass of', 'A shipment weighs'],
-  time: ['A machine runs for', 'A signal lasts', 'A process takes'],
-  area: ['A garden covers', 'A floor has an area of', 'A field measures'],
-  volume: ['A container holds', 'A water tank contains', 'A bottle has a volume of'],
-  speed: ['A vehicle travels at', 'A runner moves at', 'A current flows at']
+  length: ['เส้นทางเดินป่ามีความยาว', 'ถนนช่วงหนึ่งยาว', 'สายเคเบิลยาว'],
+  mass: ['พัสดุมีมวล', 'ตัวอย่างทดลองมีมวล', 'สินค้ามีน้ำหนัก'],
+  time: ['เครื่องจักรทำงานเป็นเวลา', 'สัญญาณมีระยะเวลา', 'กระบวนการใช้เวลา'],
+  area: ['สวนมีพื้นที่', 'พื้นห้องมีพื้นที่', 'สนามมีพื้นที่'],
+  volume: ['ภาชนะบรรจุ', 'ถังเก็บน้ำมีปริมาตร', 'ขวดมีปริมาตร'],
+  speed: ['ยานพาหนะเคลื่อนที่ด้วยความเร็ว', 'นักวิ่งเคลื่อนที่ด้วยความเร็ว', 'กระแสไหลด้วยอัตราเร็ว']
 };
 const unitFactor = (topic, key) => UNITS[topic]?.find(([unit]) => unit === key)?.[1];
 const normalize = value => Number(value.toPrecision(9));
@@ -108,7 +108,7 @@ export function makeMap(seed) {
   }));
   return rows.flat();
 }
-export function makeQuestion(topic, key, reviewPair = null) {
+export function makeQuestion(topic, key, reviewPair = null, language = 'th') {
   const rng = seeded(`${QUESTION_RULESET}:${key}:question`);
   const units = UNITS[topic];
   if (!units) throw new Error(`Unknown question topic: ${topic}`);
@@ -129,7 +129,37 @@ export function makeQuestion(topic, key, reviewPair = null) {
     const compareFactor = unitFactor(topic, selection.comparisonFrom);
     if (selection.value * from[1] === selection.comparisonValue * compareFactor) selection.comparisonValue *= 2;
   }
-  return makeQuestionFromSelection(topic, selection, rng);
+  const question = makeQuestionFromSelection(topic, selection, rng);
+  if (language !== 'en' || !question) return question;
+  const fromValue = input * from[1];
+  const toValue = fromValue / to[1];
+  const formatted = value => Number(value.toPrecision(9));
+  if (format === 'compare') {
+    const comparisonFrom = units.find(unit => unit[0] === selection.comparisonFrom);
+    const comparisonValue = selection.comparisonValue;
+    const first = formatted(fromValue / to[1]);
+    const second = formatted(comparisonValue * comparisonFrom[1] / to[1]);
+    question.text = `What is the difference between ${input} ${from[0]} and ${comparisonValue} ${comparisonFrom[0]}, in ${to[0]}?`;
+    question.explanation = `${input} ${from[0]} = ${first} ${to[0]}; ${comparisonValue} ${comparisonFrom[0]} = ${second} ${to[0]}; difference = ${formatted(Math.abs(first - second))} ${to[0]}.`;
+  } else if (format === 'word-problem') {
+    const contexts = {
+      length: 'A hiking trail is', mass: 'A package has a mass of', time: 'A machine runs for',
+      area: 'A garden covers', volume: 'A container holds', speed: 'A vehicle travels at'
+    };
+    question.text = `${contexts[topic]} ${input} ${from[0]}. Convert this to ${to[0]}. What is the result?`;
+    question.explanation = `${input} ${from[0]} = ${formatted(toValue)} ${to[0]}.`;
+  } else if (format === 'reverse') {
+    question.text = `${formatted(toValue)} ${to[0]} = ? ${from[0]}`;
+    question.explanation = `${formatted(toValue)} ${to[0]} × ${formatted(to[1] / from[1])} = ${input} ${from[0]}.`;
+  } else if (format === 'choose-unit') {
+    question.text = `Which unit makes ${input} ${from[0]} closest to 100?`;
+    const chosen = units.find(unit => unit[0] === question.options[question.correct]);
+    question.explanation = `${input} ${from[0]} = ${formatted(fromValue / chosen[1])} ${chosen[0]}; this is closest to 100.`;
+  } else {
+    question.text = `${input} ${from[0]} = ? ${to[0]}`;
+    question.explanation = `${input} ${from[0]} × ${formatted(from[1] / to[1])} = ${formatted(toValue)} ${to[0]}.`;
+  }
+  return question;
 }
 export function makeQuestionFromSelection(topic, selection, rng = seeded(`${QUESTION_RULESET}:${topic}:${JSON.stringify(selection)}:options`)) {
   if (selection?.format === 'motion-trip') {
@@ -203,8 +233,8 @@ export function makeQuestionFromSelection(topic, selection, rng = seeded(`${QUES
     const numeric = numericOptions(difference, rng);
     if (!numeric) return null;
     ({ options, correct } = numeric);
-    text = `A: ${input} ${from[0]} · B: ${comparisonValue} ${comparisonFrom[0]} — ต่างกันกี่ ${to[0]}?`;
-    explanation = `A = ${normalize(input * from[1] / to[1])} ${to[0]}; B = ${normalize(comparisonValue * comparisonFrom[1] / to[1])} ${to[0]}; ผลต่าง = ${numeric.value} ${to[0]}`;
+    text = `${input} ${from[0]} กับ ${comparisonValue} ${comparisonFrom[0]} มีผลต่างกันเท่าไรในหน่วย ${to[0]}?`;
+    explanation = `${input} ${from[0]} = ${normalize(input * from[1] / to[1])} ${to[0]}; ${comparisonValue} ${comparisonFrom[0]} = ${normalize(comparisonValue * comparisonFrom[1] / to[1])} ${to[0]}; ผลต่าง = ${numeric.value} ${to[0]}`;
   } else if (format === 'diagram-math') {
     const comparisonFrom = units.find(([unit]) => unit === selection.comparisonFrom);
     if (
@@ -268,13 +298,13 @@ export function qteGrade(progress, timedOut = false) {
   return distance <= QTE.perfect ? 'PERFECT' : distance <= QTE.good ? 'GOOD' : 'BAD';
 }
 export class Expedition {
-  constructor({ seed, topic = 'length', ranked = false, dateKey = '', now = Date.now() }) {
+  constructor({ seed, topic = 'length', ranked = false, dateKey = '', now = Date.now(), language = 'th' }) {
     if (!(topic in TOPICS)) throw new Error('Unknown topic');
     this.s = {
-      version: RULESET, seed, topic, ranked, dateKey, startedAt: now, phase: 'map',
+      version: RULESET, seed, topic, ranked, dateKey, language: language === 'en' ? 'en' : 'th', startedAt: now, phase: 'map',
       hp: 120, maxHp: 120, gold: 0, kits: 1, bonus: 0, skills: ['heavy', 'pierce', 'mend', 'focus'],
       levels: {}, cooldowns: {}, relics: [], map: makeMap(seed), current: null, history: [],
-      questionNumber: 0, correct: 0, total: 0, mistakes: [], seenEvents: [], log: 'เลือกห้องแรกเพื่อเริ่มการเดินทาง',
+      questionNumber: 0, questionKey: null, questionReviewPair: null, correct: 0, total: 0, mistakes: [], seenEvents: [], log: 'เลือกห้องแรกเพื่อเริ่มการเดินทาง',
       enemy: null, question: null, selected: null, turn: 'player', ward: 0, rewards: [], result: null
     };
   }
@@ -300,12 +330,20 @@ export class Expedition {
     }
     const game = Object.create(Expedition.prototype);
     game.s = s;
+    game.s.language = s.language === 'en' ? 'en' : 'th';
     // Leaving a timed QTE cannot reset it or preserve ranked eligibility.
     game.s.ranked = false;
     if (s.phase === 'qte') game.resolve('BAD');
     return game;
   }
   snapshot() { return clone(this.s); }
+  setLanguage(language) {
+    const s = this.s;
+    const nextLanguage = language === 'en' ? 'en' : 'th';
+    if (s.language === nextLanguage) return;
+    s.language = nextLanguage;
+    if (s.question && s.questionKey) s.question = makeQuestion(s.topic, s.questionKey, s.questionReviewPair, s.language);
+  }
   node() { return this.s.map.find(n => n.id === this.s.current); }
   available() {
     if (this.s.phase !== 'map') return [];
@@ -359,7 +397,9 @@ export class Expedition {
     const revisit = review || (s.questionNumber > 0 && s.questionNumber % 4 === 0);
     const candidate = revisit && mistakes.length ? mistakes[mistakes.length - 1] : null;
     const pair = Array.isArray(candidate) && candidate.length === 2 && candidate[0] !== candidate[1] && candidate.every(id => UNITS[s.topic].some(u => u[0] === id)) ? candidate : null;
-    s.question = makeQuestion(s.topic, `${s.seed}:${s.current}:${s.questionNumber++}`, pair);
+    s.questionKey = `${s.seed}:${s.current}:${s.questionNumber++}`;
+    s.questionReviewPair = pair;
+    s.question = makeQuestion(s.topic, s.questionKey, pair, s.language);
     s.answerCorrect = null;
     s.phase = 'question';
   }

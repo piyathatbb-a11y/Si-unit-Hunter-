@@ -5,8 +5,9 @@ import { readFileSync, existsSync } from 'node:fs';
 import { ExpeditionUI } from '../js/ExpeditionUI.js';
 import { QTE } from '../js/systems/Expedition.js';
 
-function mount() {
+function mount(language = 'th') {
   const memory = new Map();
+  memory.set('unitHunterLanguage', language);
   const attributes = new Map();
   globalThis.localStorage = { getItem: k => memory.get(k) ?? null, setItem: (k, v) => memory.set(k, v) };
   globalThis.document = {
@@ -26,6 +27,18 @@ function mount() {
   globalThis.cancelAnimationFrame = () => {};
   return new ExpeditionUI(() => {});
 }
+
+test('English selection reaches expedition questions and survives resume', () => {
+  const ui = mount('en');
+  ui.open(); ui.start(); ui.act('node:0-1'); ui.act('skill:basic');
+  assert.equal(ui.game.s.language, 'en');
+  assert.doesNotMatch(ui.game.s.question.text + ui.game.s.question.explanation, /[ก-๛]/);
+  const question = ui.game.s.question;
+  ui.close(); ui.open(); ui.act('resume');
+  assert.equal(ui.game.s.language, 'en');
+  assert.deepEqual(ui.game.s.question, question);
+  assert.doesNotMatch(ui.game.s.question.text + ui.game.s.question.explanation, /[ก-๛]/);
+});
 
 test('real UI controller connects setup, map, skill, question, QTE, defense, save and resume', () => {
   const ui = mount();

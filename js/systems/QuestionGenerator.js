@@ -38,7 +38,7 @@ export class QuestionGenerator {
     };
   }
 
-  generateFromSelection(selection, rng = Math.random) {
+  generateFromSelection(selection, rng = Math.random, language = 'th') {
     if (!selection || typeof selection !== 'object') return null;
     const category = CONVERSION_CATEGORIES[selection?.categoryId];
     if (!category || !Number.isFinite(selection.value) || selection.value <= 0) return null;
@@ -76,7 +76,9 @@ export class QuestionGenerator {
           : best
       ));
       roundedCorrect = selected.unit.abbr;
-      questionText = `Which unit makes ${selection.value} ${fromUnit.abbr} closest to 100?`;
+      questionText = language === 'en'
+        ? `Which unit makes ${selection.value} ${fromUnit.abbr} closest to 100?`
+        : `หน่วยใดทำให้ ${selection.value} ${fromUnit.abbr} มีค่าใกล้ 100 มากที่สุด?`;
       unit = '';
       options = [selected.unit.abbr];
       const distractors = units
@@ -85,7 +87,9 @@ export class QuestionGenerator {
       this.shuffleArray(distractors, rng);
       options.push(...distractors.slice(0, 3));
       this.shuffleArray(options, rng);
-      explanation = `${selection.value} ${fromUnit.abbr} = ${this.formatNumber(selected.value)} ${selected.unit.abbr}; this is closest to 100.`;
+      explanation = language === 'en'
+        ? `${selection.value} ${fromUnit.abbr} = ${this.formatNumber(selected.value)} ${selected.unit.abbr}; this is closest to 100.`
+        : `${selection.value} ${fromUnit.abbr} = ${this.formatNumber(selected.value)} ${selected.unit.abbr}; ค่านี้ใกล้ 100 มากที่สุด`;
     } else if (format === 'compare') {
       const comparisonUnit = category.units[selection.comparisonFrom];
       const comparisonValue = Number.isFinite(selection.comparisonValue) && selection.comparisonValue > 0
@@ -100,8 +104,13 @@ export class QuestionGenerator {
       );
       if (!Number.isFinite(difference) || difference <= 0) return null;
       roundedCorrect = roundForDisplay(difference);
-      questionText = `A: ${selection.value} ${fromUnit.abbr} · B: ${comparisonValue} ${comparisonUnit.abbr} — what is the difference in ${toUnit.abbr}?`;
-      explanation = `A = ${this.formatNumber(convertLinear(selection.value, fromUnit.factor, toUnit.factor))} ${toUnit.abbr}; B = ${this.formatNumber(convertLinear(comparisonValue, comparisonUnit.factor, toUnit.factor))} ${toUnit.abbr}; difference = ${this.formatNumber(roundedCorrect)} ${toUnit.abbr}.`;
+      language = language === 'en' ? 'en' : 'th';
+      questionText = language === 'en'
+        ? `What is the difference between ${selection.value} ${fromUnit.abbr} and ${comparisonValue} ${comparisonUnit.abbr}, in ${toUnit.abbr}?`
+        : `${selection.value} ${fromUnit.abbr} กับ ${comparisonValue} ${comparisonUnit.abbr} มีผลต่างกันเท่าไรในหน่วย ${toUnit.abbr}?`;
+      explanation = language === 'en'
+        ? `${selection.value} ${fromUnit.abbr} = ${this.formatNumber(convertLinear(selection.value, fromUnit.factor, toUnit.factor))} ${toUnit.abbr}; ${comparisonValue} ${comparisonUnit.abbr} = ${this.formatNumber(convertLinear(comparisonValue, comparisonUnit.factor, toUnit.factor))} ${toUnit.abbr}; the difference is ${this.formatNumber(roundedCorrect)} ${toUnit.abbr}.`
+        : `${selection.value} ${fromUnit.abbr} = ${this.formatNumber(convertLinear(selection.value, fromUnit.factor, toUnit.factor))} ${toUnit.abbr}; ${comparisonValue} ${comparisonUnit.abbr} = ${this.formatNumber(convertLinear(comparisonValue, comparisonUnit.factor, toUnit.factor))} ${toUnit.abbr}; ผลต่างเท่ากับ ${this.formatNumber(roundedCorrect)} ${toUnit.abbr}`;
     }
 
     if (!options) {
@@ -122,7 +131,9 @@ export class QuestionGenerator {
       correctIndex: options.indexOf(roundedCorrect),
       correctValue: roundedCorrect,
       explanation,
-      hint: `Compare the SI prefixes: ${fromUnit.abbr} → ${toUnit.abbr}.`,
+      hint: language === 'en'
+        ? `Compare the SI prefixes: ${fromUnit.abbr} → ${toUnit.abbr}.`
+        : `เปรียบเทียบคำนำหน้า SI: ${fromUnit.abbr} → ${toUnit.abbr}`,
       format,
       ...(selection.source === 'ai' ? { source: 'ai', sources: Array.isArray(selection.sources) ? selection.sources : [] } : {})
     };
@@ -220,7 +231,7 @@ export class QuestionGenerator {
       format,
       comparisonFrom,
       comparisonValue
-    }, rng);
+    }, rng, options.language);
   }
 
   buildExplanation(inputValue, fromUnit, toUnit, correctAnswer) {

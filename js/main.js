@@ -84,6 +84,7 @@ const ELEMENTS = {
   timerProgress: document.getElementById('timer-progress'),
 
   questionText: document.getElementById('question-text'),
+  questionKicker: document.getElementById('question-kicker'),
   questionCategory: document.getElementById('question-category'),
   questionPanel: document.querySelector('.question-panel'),
   scanResult: document.getElementById('scan-result'),
@@ -811,16 +812,18 @@ function queueNextQuestion() {
   if (!enemy || !enemy.isAlive()) return;
 
   const restricted = enemy.isBoss ? enemy.getRestrictedCategories() : [];
-  const options = state.mode === 'training'
-    ? {
+  const options = {
+    language: getLanguage(),
+    ...(state.mode === 'training'
+      ? {
         categories: state.modeOptions.categories,
         difficulty: state.modeOptions.difficulty,
         knowledgeIndex: state.modeOptions.knowledgeDeck?.length
           ? state.modeOptions.knowledgeDeck[state.questionIndex % state.modeOptions.knowledgeDeck.length]
-          : undefined,
-        language: localStorage.getItem('unitHunterLanguage') === 'en' ? 'en' : 'th'
+          : undefined
       }
-    : {};
+      : {})
+  };
   const rng = state.mode === 'daily'
     ? seededRandom(`${state.modeOptions.dateKey}:question:${state.questionIndex}`)
     : Math.random;
@@ -840,8 +843,19 @@ function getQuestionDuration(baseTimer, difficulty = null) {
 }
 
 function renderQuestion(question) {
+  const language = getLanguage();
+  const thaiCategories = {
+    length: 'ความยาว', mass: 'มวล', time: 'เวลา', current: 'กระแสไฟฟ้า',
+    temperature: 'อุณหภูมิ', amount: 'ปริมาณสาร', luminous: 'ความเข้มการส่องสว่าง'
+  };
+  const thaiFormats = { convert: 'แปลงหน่วย', reverse: 'แปลงย้อนกลับ', compare: 'เปรียบเทียบ', 'choose-unit': 'เลือกหน่วย', knowledge: 'ความรู้หน่วย SI' };
+  if (ELEMENTS.questionKicker) ELEMENTS.questionKicker.textContent = language === 'en'
+    ? 'SI BASE CONVERSION / SELECT RESPONSE'
+    : 'การแปลงหน่วย SI / เลือกคำตอบ';
   ELEMENTS.questionText.textContent = `${question.question} ${question.unit || ''}`.trim();
-  ELEMENTS.questionCategory.textContent = `${question.category} · ${question.format?.toUpperCase() || 'CONVERT'}`;
+  const category = language === 'en' ? question.category : thaiCategories[question.categoryId] || 'ความรู้หน่วย SI';
+  const format = question.format || 'convert';
+  ELEMENTS.questionCategory.textContent = `${category} · ${language === 'en' ? format.toUpperCase() : thaiFormats[format] || 'แปลงหน่วย'}`;
   const sourceEl = document.getElementById('question-source');
   if (sourceEl) {
     sourceEl.replaceChildren();
@@ -863,12 +877,14 @@ function renderQuestion(question) {
   if (ELEMENTS.hintButton) {
     const showHint = state.mode === 'training' && state.modeOptions.difficulty === 'guided';
     ELEMENTS.hintButton.hidden = !showHint;
-    ELEMENTS.hintButton.textContent = 'REVEAL HINT';
+    ELEMENTS.hintButton.textContent = language === 'en' ? 'REVEAL HINT' : 'ดูคำใบ้';
   }
   ELEMENTS.answerButtons.forEach((button) => {
     const index = parseInt(button.dataset.index, 10);
     button.querySelector('.ans-text').textContent = question.options[index];
-    button.setAttribute('aria-label', `Answer ${index + 1}: ${question.options[index]} ${question.unit}`);
+    button.setAttribute('aria-label', language === 'en'
+      ? `Answer ${index + 1}: ${question.options[index]} ${question.unit}`
+      : `คำตอบข้อ ${index + 1}: ${question.options[index]} ${question.unit}`);
     button.disabled = false;
     button.classList.remove('correct', 'wrong');
   });
@@ -1623,7 +1639,8 @@ const REVERSE_TRANSLATIONS = Object.fromEntries(
 );
 
 function getLanguage() {
-  return localStorage.getItem(LANGUAGE_KEY) === 'th' ? 'th' : 'en';
+  try { return localStorage.getItem(LANGUAGE_KEY) === 'th' ? 'th' : 'en'; }
+  catch { return 'en'; }
 }
 
 function translateValue(value, language) {
@@ -1678,7 +1695,7 @@ function translateAttributes(root, language) {
 
 function applyLanguage(language = getLanguage()) {
   const target = language === 'th' ? 'th' : 'en';
-  localStorage.setItem(LANGUAGE_KEY, target);
+  try { localStorage.setItem(LANGUAGE_KEY, target); } catch { /* Language still applies for this session. */ }
   document.documentElement.lang = target;
   translateNodeTree(document.body, target);
   translateAttributes(document.body, target);

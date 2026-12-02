@@ -128,8 +128,8 @@ test('sprite renderer accepts independent mounts and reduced motion uses valid f
 });
 
 test('all animation frames for expedition enemies exist on disk', () => {
-  for (const id of ['glitch', 'fragment', 'corruptor', 'byte_drone', 'quantum_sentry']) {
-    for (const [name, config] of Object.entries(SPRITE_CONFIGS[id].states)) {
+  for (const [id, sprite] of Object.entries(SPRITE_CONFIGS)) {
+    for (const [name, config] of Object.entries(sprite.states)) {
       for (let frame = 1; frame <= config.frames; frame++) {
         assert.ok(existsSync(new URL(`../${getSpritePath(id, name, frame)}`, import.meta.url)), `${id}/${name}/${frame}`);
       }
