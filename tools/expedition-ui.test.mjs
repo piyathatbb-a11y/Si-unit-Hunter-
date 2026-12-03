@@ -5,7 +5,7 @@ import { readFileSync, existsSync } from 'node:fs';
 import { ExpeditionUI } from '../js/ExpeditionUI.js';
 import { QTE } from '../js/systems/Expedition.js';
 
-function mount(language = 'th') {
+function mount(language = 'th', options = {}) {
   const memory = new Map();
   memory.set('unitHunterLanguage', language);
   const attributes = new Map();
@@ -25,7 +25,7 @@ function mount(language = 'th') {
   };
   globalThis.requestAnimationFrame = () => 1;
   globalThis.cancelAnimationFrame = () => {};
-  return new ExpeditionUI(() => {});
+  return new ExpeditionUI(() => {}, options);
 }
 
 test('English selection reaches expedition questions and survives resume', () => {
@@ -90,6 +90,75 @@ test('setup exposes derived topics and their matching category selection', () =>
   assert.match(ui.game.s.question.text, /(km\/h|m\/s|cm\/s|km\/s)/);
 });
 
+test('casual setup groups SI quantities and accepts a shared challenge seed', () => {
+  const ui = mount('en');
+  ui.open();
+  assert.match(ui.root.innerHTML, /SI Base \(7\)/);
+  assert.match(ui.root.innerHTML, /Derived Units/);
+  assert.match(ui.root.innerHTML, /id="exp-challenge-seed"/);
+  assert.match(ui.root.innerHTML, /Copy Challenge Link \/ Seed/);
+  ui.challengeSeed = 'CLASS-M2-01';
+  ui.act('topic:current');
+  ui.act('start');
+  assert.equal(ui.game.s.seed, 'CLASS-M2-01');
+  assert.equal(ui.game.s.topic, 'current');
+  assert.equal(ui.game.s.ranked, false);
+  assert.equal(ui.game.s.challenge, true);
+});
+
+test('challenge URL restores the seed and topic for deterministic casual play', () => {
+  const first = mount('en');
+  window.location = { search: '?seed=CLASS-M2-01&topic=current' };
+  first.open(); first.start(); first.act('node:0-1'); first.act('skill:basic');
+  const initial = first.game.snapshot();
+  assert.equal(first.game.s.seed, 'CLASS-M2-01');
+  assert.equal(first.game.s.topic, 'current');
+  assert.equal(first.game.s.challenge, true);
+
+  const second = mount('en');
+  window.location = { search: '?seed=CLASS-M2-01&topic=current' };
+  second.open(); second.start(); second.act('node:0-1'); second.act('skill:basic');
+  assert.deepEqual(second.game.s.map, initial.map);
+  assert.deepEqual(second.game.s.question, initial.question);
+});
+
+test('expedition SI ladder is available in casual questions and excluded from ranked runs', () => {
+  const casual = mount('en');
+  casual.open(); casual.start(); casual.act('node:0-1'); casual.act('skill:basic');
+  assert.match(casual.root.innerHTML, /data-exp="ladder-toggle"/);
+  casual.act('ladder-toggle');
+  assert.match(casual.root.innerHTML, /si-ladder/);
+  assert.match(casual.root.innerHTML, /aria-live="polite"/);
+
+  const ranked = mount('en');
+  ranked.open('ranked'); ranked.start(); ranked.act('node:0-1'); ranked.act('skill:basic');
+  assert.doesNotMatch(ranked.root.innerHTML, /data-exp="ladder-toggle"/);
+  assert.equal(ranked.game.s.ranked, true);
+});
+
+test('summary shows seed and learning diagnostics in both locales', () => {
+  const ui = mount('en'); ui.open(); ui.challengeSeed = 'SUMMARY-01'; ui.start();
+  ui.game.s.current = ui.game.s.map[0].id;
+  ui.game.s.diagnostics = { total: 3, counts: { scale_power: 2, direction_or_magnitude: 1, near_miss: 0 }, pairs: { 'km → m': 2 } };
+  ui.game.s.mistakes = [['km', 'm'], ['km', 'm']];
+  ui.game.s.masteredCount = 1;
+  ui.game.end(false, ui.game.s.startedAt + 5000);
+  ui.render();
+  assert.match(ui.root.innerHTML, /Run seed:/);
+  assert.match(ui.root.innerHTML, /SUMMARY-01/);
+  assert.match(ui.root.innerHTML, /Decimal shift \/ scale error/);
+  assert.match(ui.root.innerHTML, /km → m/);
+  assert.match(ui.root.innerHTML, /Mastered/);
+
+  const thai = mount('th'); thai.open(); thai.start();
+  thai.game.s.current = thai.game.s.map[0].id;
+  thai.game.s.diagnostics = { total: 1, counts: { scale_power: 1, direction_or_magnitude: 0, near_miss: 0 }, pairs: {} };
+  thai.game.s.mistakes = [['km', 'm']];
+  thai.game.end(false, thai.game.s.startedAt + 5000); thai.render();
+  assert.match(thai.root.innerHTML, /Seed รอบนี้/);
+  assert.match(thai.root.innerHTML, /เลื่อนจุดทศนิยมผิดจำนวนหลัก/);
+});
+
 test('setup does not expose API key or AI settings', () => {
   const ui = mount();
   ui.open();
@@ -110,6 +179,17 @@ test('ranked QTE suspension applies BAD once and preserves question accuracy', (
   ui.suspend();
   assert.equal(ui.game.s.enemy.hp, after);
   assert.match(ui.root.innerHTML, /ไม่ส่งอันดับรายวัน/);
+});
+
+test('daily ranked runs use the fixed seed without device-specific review questions', () => {
+  const ui = mount('en');
+  ui.mode = 'ranked';
+  ui.start();
+  assert.equal(ui.game.s.challenge, true);
+  ui.game.s.priorMistakes = [['mm', 'm']];
+  ui.game.s.questionNumber = 4;
+  ui.game.ask();
+  assert.equal(ui.game.s.questionReviewPair, null);
 });
 
 test('reward, replacement, rest, shop, event and summary states render usable actions', () => {
@@ -312,4 +392,45 @@ test('map entrance timeout unlocks route controls if the animation event is miss
   assert.equal(node.disabled, true);
   finishOpening();
   assert.equal(node.disabled, false);
+});
+
+
+test('expedition UI triggers audio cues and mute toggle cleanly', () => {
+  const calls = [];
+  let muted = false;
+  const audioSystem = {
+    activeBgmType: null,
+    init: () => calls.push('init'),
+    isMuted: () => muted,
+    toggleMuted: () => { muted = !muted; calls.push(`mute:${muted}`); return muted; },
+    monsterVoice: boss => calls.push(`voice:${boss}`),
+    playCombatBgm: type => { audioSystem.activeBgmType = type; calls.push(`bgm:${type}`); },
+    playMenuBgm: () => { audioSystem.activeBgmType = null; calls.push('bgm:menu'); },
+    playGameOverBgm: () => calls.push('bgm:gameover'),
+    correct: () => calls.push('correct'),
+    wrong: () => calls.push('wrong'),
+    crit: () => calls.push('crit'),
+    swordSlash: () => calls.push('slash'),
+    playerHurt: () => calls.push('hurt'),
+    kill: () => calls.push('kill'),
+    levelup: () => calls.push('levelup'),
+    gameover: () => calls.push('gameover')
+  };
+  const ui = mount('en', { audioSystem });
+  ui.open();
+  ui.start();
+  ui.act('mute');
+  assert.equal(muted, true);
+  ui.act('node:0-1');
+  ui.act('skill:basic');
+  ui.act(`answer:${ui.game.s.question.correct}`);
+  ui.qteStart = performance.now() - QTE.center * QTE.duration;
+  ui.hitQte();
+  assert.ok(calls.includes('init'));
+  assert.ok(calls.includes('mute:true'));
+  assert.ok(calls.includes('voice:false'));
+  assert.ok(calls.includes('bgm:battle'));
+  assert.ok(calls.includes('correct'));
+  assert.ok(calls.includes('crit'));
+  assert.ok(calls.includes('slash'));
 });

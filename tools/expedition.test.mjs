@@ -396,3 +396,51 @@ test('ranked leaderboard excludes scores generated under an older question rules
   data.set('unit-hunter-expedition-archive-v1', JSON.stringify(archive));
   assert.deepEqual(store.leaders('length', true, '2026-10-23'), []);
 });
+
+test('mistake review rotates across missed pairs and clears mastered pairs when answered right', () => {
+  const g = battle();
+  g.s.priorMistakes = [['mm', 'm'], ['cm', 'km']];
+  g.s.questionNumber = 4;
+  g.ask();
+  assert.deepEqual(g.s.questionReviewPair, ['mm', 'm']);
+    assert.equal(g.s.questionReviewSource, 'prior');
+  assert.equal(g.answer(g.s.question.correct, 1000), true);
+  assert.equal(g.s.masteredCount, 1);
+  assert.deepEqual(g.s.priorMistakes, [['cm', 'km']]);
+    assert.deepEqual(g.s.masteredPriorMistakes, [['mm', 'm']]);
+
+  g.s.phase = 'skill';
+  g.s.questionNumber = 8;
+  g.ask();
+  assert.deepEqual(g.s.questionReviewPair, ['cm', 'km']);
+});
+
+test('expedition uses all 7 normal sprites, all 5 boss sprites, and localizes events in English', () => {
+  const normalSprites = new Set();
+  const bossSprites = new Set();
+  for (let i = 0; i < 40; i++) {
+    const g = new Expedition({ seed: `roster-${i}`, language: 'en' });
+    g.enter('0-1');
+    normalSprites.add(g.s.enemy.sprite);
+    assert.doesNotMatch(g.s.enemy.name + g.s.log, /[ก-๛]/);
+    g.s.current = '7-0';
+    g.s.phase = 'map';
+    g.enter('8-0');
+    bossSprites.add(g.s.enemy.sprite);
+    assert.doesNotMatch(g.s.enemy.name, /[ก-๛]/);
+  }
+  assert.equal(normalSprites.size, 7);
+  assert.equal(bossSprites.size, 5);
+
+  const g = new Expedition({ seed: 'en-events', language: 'en' });
+  const eventNode = g.s.map.find(n => n.row === 1 && n.type === 'event');
+  if (eventNode) {
+    g.s.current = `0-${eventNode.col}`;
+    if (g.available().some(n => n.id === eventNode.id)) {
+      g.enter(eventNode.id);
+      if (g.s.phase === 'event') {
+        assert.doesNotMatch(g.s.event.title + g.s.event.text + g.s.event.choices.flat().join(' '), /[ก-๛]/);
+      }
+    }
+  }
+});

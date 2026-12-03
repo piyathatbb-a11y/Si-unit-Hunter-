@@ -16,6 +16,9 @@ import { ENEMIES } from './data/enemies.js';
 import { BOSSES, validateBossRestrictions } from './data/bosses.js';
 import { getSpritePath } from './data/spriteConfigs.js';
 import { ExpeditionUI } from './ExpeditionUI.js';
+import { TOPICS } from './systems/Expedition.js';
+import { renderRecordsHTML } from './ui/records.js';
+import { siLadderMarkup, updateSILadder } from './systems/SILadder.js';
 
 const SCREEN_IDS = {
   START: 'screen-start',
@@ -37,6 +40,9 @@ const ELEMENTS = {
   btnRecords: document.getElementById('btn-records'),
   btnCodex: document.getElementById('btn-codex'),
   btnHelp: document.getElementById('btn-help'),
+  btnMute: document.getElementById('btn-mute'),
+  siLadderToggle: document.getElementById('btn-si-ladder'),
+  siLadderPanel: document.getElementById('training-si-ladder'),
   btnTrainingStart: document.getElementById('btn-training-start'),
   btnDailyPractice: document.getElementById('btn-daily-practice'),
   btnDailyRanked: document.getElementById('btn-daily-ranked'),
@@ -55,6 +61,7 @@ const ELEMENTS = {
   gameoverLeaderboard: document.getElementById('gameover-leaderboard'),
 
   tutorialPanel: document.getElementById('hub-panel-help'),
+  recordsContent: document.getElementById('records-content'),
   tutorialKicker: document.getElementById('tutorial-kicker'),
   tutorialProgress: document.getElementById('tutorial-progress'),
   tutorialContent: document.getElementById('tutorial-content'),
@@ -124,6 +131,7 @@ const ELEMENTS = {
   dailyBossName: document.getElementById('daily-boss-name'),
   dailyStatus: document.getElementById('daily-status'),
   codexGrid: document.getElementById('codex-grid'),
+  codexLadder: document.getElementById('codex-ladder'),
   trainingCategories: document.getElementById('training-categories'),
   trainingCategorySources: document.getElementById('training-category-sources'),
   routeLevel: document.getElementById('route-level'),
@@ -163,9 +171,10 @@ const runState = new RunState();
 const rankCalculator = new RankCalculator();
 const player = new Player();
 const expeditionUI = new ExpeditionUI(() => {
+  audioSystem.playMenuBgm();
   goToScreen(SCREEN_IDS.START);
   refreshStartScreen();
-});
+}, { audioSystem, saveSystem });
 
 const state = {
   timerId: null,
@@ -182,6 +191,9 @@ const state = {
   trainingDifficulty: 'guided',
   trainingQuestionStyle: 'knowledge',
   activePanel: null,
+  recordsMode: 'casual',
+  recordsTopic: 'length',
+  siLadderOpen: false,
   initialSpawn: true,
   route: null,
   tutorialStep: 0,
@@ -222,7 +234,9 @@ function init() {
   validateBossRestrictions();
   audioSystem.init();
   setupUI();
+  updateMuteButton();
   renderCodex();
+  renderCodexLadder();
   renderTrainingCategories();
   refreshDailyPanel();
   leaderboardService.init().then(() => {
@@ -234,6 +248,18 @@ function init() {
   if (!saveSystem.hasSeenTutorial()) {
     window.setTimeout(() => openFirstVisitTutorial(), 120);
   }
+}
+
+function updateMuteButton() {
+  const button = ELEMENTS.btnMute;
+  if (!button) return;
+  const muted = audioSystem.isMuted();
+  const isThai = getLanguage() === 'th';
+  button.classList.toggle('is-muted', muted);
+  button.setAttribute('aria-pressed', String(muted));
+  button.textContent = isThai
+    ? (muted ? 'เสียง: ปิด' : 'เสียง: เปิด')
+    : (muted ? 'SOUND: OFF' : 'SOUND: ON');
 }
 
 function openFirstVisitTutorial() {
@@ -278,9 +304,12 @@ function setupUI() {
     expeditionUI.open('normal');
   });
   ELEMENTS.btnRecords.addEventListener('click', () => {
-    closeHubPanels();
-    expeditionUI.open('normal');
-    expeditionUI.root.querySelector('.exp-records')?.scrollIntoView({ block: 'start' });
+    openHubPanel('records');
+  });
+  ELEMENTS.btnMute?.addEventListener('click', () => {
+    audioSystem.init();
+    audioSystem.toggleMuted();
+    updateMuteButton();
   });
   ELEMENTS.btnRetry.addEventListener('click', retryMission);
   ELEMENTS.btnBackMenu.addEventListener('click', returnToMainMenu);
@@ -315,6 +344,34 @@ function setupUI() {
   });
   document.querySelectorAll('[data-close-panel]').forEach(button => {
     button.addEventListener('click', closeHubPanels);
+  });
+  ELEMENTS.recordsContent?.addEventListener('click', event => {
+    const mode = event.target.closest('[data-record-mode]');
+    if (!mode) return;
+    state.recordsMode = mode.dataset.recordMode === 'ranked' ? 'ranked' : 'casual';
+    renderUnifiedRecords();
+  });
+  ELEMENTS.recordsContent?.addEventListener('change', event => {
+    if (event.target.matches('[data-record-topic]')) {
+      state.recordsTopic = event.target.value;
+      renderUnifiedRecords();
+    }
+  });
+  ELEMENTS.siLadderToggle?.addEventListener('click', () => {
+    state.siLadderOpen = !state.siLadderOpen;
+    renderTrainingSILadder();
+  });
+  ELEMENTS.siLadderPanel?.addEventListener('input', event => {
+    if (event.target.matches('[data-si-value]')) updateSILadder(ELEMENTS.siLadderPanel, getLanguage());
+  });
+  ELEMENTS.siLadderPanel?.addEventListener('change', event => {
+    if (event.target.matches('[data-si-from], [data-si-to]')) updateSILadder(ELEMENTS.siLadderPanel, getLanguage());
+  });
+  ELEMENTS.codexLadder?.addEventListener('input', event => {
+    if (event.target.matches('[data-si-value]')) updateSILadder(ELEMENTS.codexLadder, getLanguage());
+  });
+  ELEMENTS.codexLadder?.addEventListener('change', event => {
+    if (event.target.matches('[data-si-from], [data-si-to]')) updateSILadder(ELEMENTS.codexLadder, getLanguage());
   });
   ELEMENTS.trainingCategories?.addEventListener('click', event => {
     const button = event.target.closest('[data-training-category]');
@@ -362,6 +419,13 @@ function setupUI() {
 
   document.addEventListener('keydown', (event) => {
     if (event.key === 'Escape') {
+      if (state.siLadderOpen) {
+        event.preventDefault();
+        state.siLadderOpen = false;
+        renderTrainingSILadder();
+        ELEMENTS.siLadderToggle?.focus();
+        return;
+      }
       if (ELEMENTS.missionCutscene?.classList.contains('active')) {
         finishMissionLaunch();
         return;
@@ -448,14 +512,51 @@ function openHubPanel(panelName) {
   const panel = document.getElementById(`hub-panel-${panelName}`);
   if (!panel) return;
   panel.hidden = false;
+  panel.setAttribute('aria-hidden', 'false');
   state.activePanel = panelName;
   panel.querySelector('.panel-close')?.focus();
   if (panelName === 'daily') refreshDailyPanel();
+  if (panelName === 'records') renderUnifiedRecords();
   if (panelName === 'help') openTutorial();
 }
 
+function renderUnifiedRecords() {
+  if (!ELEMENTS.recordsContent) return;
+  const mode = state.recordsMode === 'ranked' ? 'ranked' : 'casual';
+  const topic = Object.hasOwn(TOPICS, state.recordsTopic) ? state.recordsTopic : 'length';
+  const archive = expeditionUI.store.archive();
+  ELEMENTS.recordsContent.innerHTML = renderRecordsHTML({
+    saveData: saveSystem.getStats(),
+    archive,
+    progression: saveSystem.getProgression(),
+    ranked: mode === 'ranked',
+    topic,
+    dateKey: getDailyDateKey(),
+    language: getLanguage()
+  });
+}
+
+function renderTrainingSILadder() {
+  const isTraining = state.mode === 'training';
+  if (!ELEMENTS.siLadderToggle || !ELEMENTS.siLadderPanel) return;
+  if (!isTraining) state.siLadderOpen = false;
+  ELEMENTS.siLadderToggle.hidden = !isTraining;
+  ELEMENTS.siLadderToggle.setAttribute('aria-expanded', String(isTraining && state.siLadderOpen));
+  ELEMENTS.siLadderToggle.textContent = getLanguage() === 'th'
+    ? (state.siLadderOpen ? 'ซ่อนบันได SI' : 'เปิดบันได SI')
+    : (state.siLadderOpen ? 'HIDE SI LADDER' : 'OPEN SI LADDER');
+  ELEMENTS.siLadderPanel.hidden = !isTraining || !state.siLadderOpen;
+  ELEMENTS.siLadderPanel.innerHTML = state.siLadderOpen && isTraining
+    ? siLadderMarkup({ language: getLanguage(), id: 'training-si-ladder-tool', compact: true })
+    : '';
+  if (!ELEMENTS.siLadderPanel.hidden) updateSILadder(ELEMENTS.siLadderPanel, getLanguage());
+}
+
 function closeHubPanels() {
-  document.querySelectorAll('.hub-panel').forEach(panel => { panel.hidden = true; });
+  document.querySelectorAll('.hub-panel').forEach(panel => {
+    panel.hidden = true;
+    panel.setAttribute('aria-hidden', 'true');
+  });
   state.activePanel = null;
 }
 
@@ -527,6 +628,7 @@ function advanceTutorial() {
   }
   saveSystem.markTutorialSeen();
   closeHubPanels();
+  expeditionUI.open('normal');
 }
 
 function skipTutorial() {
@@ -536,14 +638,38 @@ function skipTutorial() {
 
 function renderCodex() {
   if (!ELEMENTS.codexGrid) return;
+  const isThai = getLanguage() === 'th';
+  const thaiNames = {
+    length: 'ความยาว', mass: 'มวล', time: 'เวลา',
+    current: 'กระแสไฟฟ้า', temperature: 'อุณหภูมิ',
+    amount: 'ปริมาณสาร', luminous: 'ความเข้มการส่องสว่าง'
+  };
   ELEMENTS.codexGrid.innerHTML = Object.values(CONVERSION_CATEGORIES).map(category => `
-    <div class="codex-item"><strong>${category.name.split(' (')[0]}</strong><small>BASE UNIT / ${category.baseUnit}</small></div>
+    <div class="codex-item"><strong>${isThai ? (thaiNames[category.id] || category.name.split(' (')[0]) : category.name.split(' (')[0]}</strong><small>${isThai ? 'หน่วยฐาน' : 'BASE UNIT'} / ${category.baseUnit}</small></div>
   `).join('');
+}
+
+function renderCodexLadder() {
+  if (!ELEMENTS.codexLadder) return;
+  ELEMENTS.codexLadder.innerHTML = siLadderMarkup({ language: getLanguage(), id: 'codex-si-ladder' });
+  updateSILadder(ELEMENTS.codexLadder, getLanguage());
 }
 
 function renderTrainingCategories() {
   if (!ELEMENTS.trainingCategories) return;
-  const categories = [{ id: 'all', name: 'ALL SI' }, ...Object.values(CONVERSION_CATEGORIES).map(category => ({ id: category.id, name: category.id.toUpperCase() }))];
+  const isThai = getLanguage() === 'th';
+  const thaiNames = {
+    length: 'ความยาว', mass: 'มวล', time: 'เวลา',
+    current: 'กระแสไฟฟ้า', temperature: 'อุณหภูมิ',
+    amount: 'ปริมาณสาร', luminous: 'ความเข้มการส่องสว่าง'
+  };
+  const categories = [
+    { id: 'all', name: isThai ? 'SI ทั้งหมด' : 'ALL SI' },
+    ...Object.values(CONVERSION_CATEGORIES).map(category => ({
+      id: category.id,
+      name: isThai ? (thaiNames[category.id] || category.id.toUpperCase()) : category.id.toUpperCase()
+    }))
+  ];
   ELEMENTS.trainingCategories.innerHTML = categories.map(category => {
     return `<button class="choice-chip${state.trainingCategory === category.id ? ' is-selected' : ''}" data-training-category="${category.id}"><span>${category.name}</span></button>`;
   }).join('');
@@ -551,7 +677,7 @@ function renderTrainingCategories() {
 }
 
 function getDailyDateKey() {
-  return new Date().toISOString().slice(0, 10);
+  return new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Bangkok', year: 'numeric', month: '2-digit', day: '2-digit' }).format(new Date());
 }
 
 function hashSeed(value) {
@@ -578,10 +704,18 @@ function getDailyBoss(dateKey = getDailyDateKey()) {
 }
 
 function refreshDailyPanel() {
-  // Expedition daily selection/attempt status belongs to the new topic-specific screen.
-  if (ELEMENTS.dailyDateLabel) ELEMENTS.dailyDateLabel.textContent = 'แมพรายวันตามเวลาไทย · เลือกความยาว มวล หรือเวลา ก่อนเริ่ม';
+  const isThai = getLanguage() === 'th';
+  if (ELEMENTS.dailyDateLabel) {
+    ELEMENTS.dailyDateLabel.textContent = isThai
+      ? 'แมพรายวันตามเวลาไทย · เลือกหัวข้อ (ความยาว มวล เวลา พื้นที่ ปริมาตร หรือความเร็ว) ก่อนเริ่ม'
+      : 'Bangkok-day shared map · choose length, mass, time, area, volume, or speed before starting';
+  }
   if (ELEMENTS.dailyBossName) ELEMENTS.dailyBossName.textContent = 'ONE SECTOR / SHARED MAP';
-  if (ELEMENTS.dailyStatus) ELEMENTS.dailyStatus.textContent = 'จัดอันดับครั้งเดียวต่อวันต่อหัวข้อ · บันทึกเฉพาะเครื่องนี้';
+  if (ELEMENTS.dailyStatus) {
+    ELEMENTS.dailyStatus.textContent = isThai
+      ? 'จัดอันดับครั้งเดียวต่อวันต่อหัวข้อ · บันทึกเฉพาะเครื่องนี้'
+      : 'One ranked attempt per topic per day · stored on this device';
+  }
   if (ELEMENTS.dailyNodeMeta) ELEMENTS.dailyNodeMeta.textContent = 'MAP / SKILLS / QUESTIONS';
   if (ELEMENTS.dailyNodeState) ELEMENTS.dailyNodeState.textContent = 'OPEN';
   if (ELEMENTS.mapDailyState) ELEMENTS.mapDailyState.textContent = 'OPEN';
@@ -589,6 +723,7 @@ function refreshDailyPanel() {
 }
 
 function renderLeaderboard(container, entries) {
+  if (!container) return;
   leaderboardService.renderTable(container.id, entries);
 }
 
@@ -701,7 +836,7 @@ function startTraining() {
   const knowledgeDeck = state.trainingQuestionStyle === 'knowledge'
     ? questionGenerator.createKnowledgeDeck(categoryIds)
     : null;
-  launchMission('training', { categories: categoryIds, difficulty, knowledgeDeck }, 'packet_mimic');
+  launchMission('training', { categories: categoryIds, difficulty, knowledgeDeck }, 'fragment');
 }
 
 function startDailyRun(ranked) {
@@ -727,6 +862,7 @@ function setHudMode(mode) {
   ELEMENTS.questionPanel?.classList.toggle('training-mode', mode === 'training');
   const exitButton = document.getElementById('btn-exit-training');
   if (exitButton) exitButton.hidden = mode !== 'training';
+  renderTrainingSILadder();
 }
 
 function spawnEnemy() {
@@ -1333,7 +1469,8 @@ function showGameOver() {
     level: runManager.getLevel(),
     score: player.score,
     maxCombo: player.maxCombo,
-    correctAnswers: player.correctAnswers
+    correctAnswers: player.correctAnswers,
+    totalAnswers: combatSnapshot.answersCorrect + combatSnapshot.answersWrong + combatSnapshot.answersTimedOut
   };
   if (state.mode === 'run') {
     saveSystem.updateRunStats(result);
@@ -1701,6 +1838,18 @@ function applyLanguage(language = getLanguage()) {
   translateAttributes(document.body, target);
   const button = document.getElementById('btn-language');
   if (button) button.textContent = target === 'th' ? 'ไทย / English' : 'TH / English';
+  updateMuteButton();
+  renderCodex();
+  renderCodexLadder();
+  renderTrainingCategories();
+  refreshDailyPanel();
+  if (state.activePanel === 'help') renderTutorial();
+  if (state.activePanel === 'records') renderUnifiedRecords();
+  renderTrainingSILadder();
+  if (expeditionUI.root.classList.contains('active')) {
+    expeditionUI.game?.setLanguage(target);
+    expeditionUI.render({ animate: false });
+  }
 }
 
 // One observer only. It translates newly-created game UI while Thai is active.

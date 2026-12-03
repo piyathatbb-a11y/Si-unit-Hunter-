@@ -6,8 +6,10 @@ import vm from 'node:vm';
 import { SaveSystem } from '../js/core/SaveSystem.js';
 import { Player } from '../js/entities/Player.js';
 import { LeaderboardService } from '../js/systems/LeaderboardService.js';
+import { AudioSystem } from '../js/systems/AudioSystem.js';
 
 const main = readFileSync(new URL('../js/main.js', import.meta.url), 'utf8');
+const html = readFileSync(new URL('../index.html', import.meta.url), 'utf8');
 // Exercise the actual orchestration functions without starting browser/audio UI.
 function loadFunctions(names, bindings) {
   const context = vm.createContext(bindings);
@@ -156,4 +158,23 @@ test('Game over forwards the actual battle outcome to progression', () => {
   enemyAlive = false;
   context.showGameOver();
   assert.equal(save.data.achievements.bossHunter, true);
+});
+
+test('HTML has no stray body text node and training preview uses a real enemy sprite', () => {
+  assert.doesNotMatch(html, /<body>\s*3\s*<div id="app">/);
+  assert.doesNotMatch(main, /packet_mimic/);
+});
+
+test('AudioSystem persists mute preference cleanly', () => {
+  const store = new Map();
+  globalThis.localStorage = {
+    getItem: key => store.get(key) ?? null,
+    setItem: (key, value) => store.set(key, value)
+  };
+  const audio = new AudioSystem();
+  assert.equal(audio.isMuted(), false);
+  assert.equal(audio.toggleMuted(), true);
+  assert.equal(store.get('unitHunterMuted'), 'true');
+  const reloaded = new AudioSystem();
+  assert.equal(reloaded.isMuted(), true);
 });

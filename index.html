@@ -14,7 +14,6 @@
   <link rel="stylesheet" href="css/expedition.css">
 </head>
 <body>
-3
   <div id="app">
     <!-- COMMAND HUB -->
     <section id="screen-start" class="screen active" aria-labelledby="start-title">
@@ -64,7 +63,7 @@
             <span class="hub-brand__mark">UH</span>
             <span><strong>UNIT HUNTER</strong><small>COMMAND DECK / SI CORE</small></span>
           </div>
-          <div class="hub-status"><span class="status-dot"></span> <span data-i18n="system_online">SYSTEM ONLINE</span> <button id="btn-language" class="language-toggle" type="button" aria-label="Switch language">TH / EN</button></div>
+          <div class="hub-status"><span class="status-dot"></span> <span data-i18n="system_online">SYSTEM ONLINE</span> <button id="btn-mute" class="language-toggle" type="button" aria-pressed="false" aria-label="Toggle audio">SOUND: ON</button> <button id="btn-language" class="language-toggle" type="button" aria-label="Switch language">TH / EN</button></div>
         </header>
 
         <main class="hub-main">
@@ -111,19 +110,12 @@
 
         <footer class="hub-footer"><span>SI BASE UNITS / TRAIN YOUR INSTINCT</span><span id="hub-last-run">NO RUN DATA</span></footer>
 
-        <div class="hub-panel" id="hub-panel-records" role="dialog" aria-modal="true" aria-labelledby="records-title" hidden>
+        <div class="hub-panel" id="hub-panel-records" role="dialog" aria-modal="true" aria-labelledby="records-title" aria-hidden="true" hidden>
           <div class="hub-panel__backdrop" data-close-panel></div>
           <div class="hub-panel__card">
             <button class="panel-close" type="button" data-close-panel aria-label="Close records">×</button>
-            <div class="panel-kicker">ARCHIVE / 01</div><h2 id="records-title">RECORDS</h2>
-            <section class="personal-bests"><h3>PERSONAL BESTS</h3><div class="stat-grid">
-              <div class="stat-box"><span class="stat-label">BEST LEVEL</span><span class="stat-value" id="pb-level">0</span></div>
-              <div class="stat-box"><span class="stat-label">BEST SCORE</span><span class="stat-value" id="pb-score">0</span></div>
-              <div class="stat-box"><span class="stat-label">BEST COMBO</span><span class="stat-value" id="pb-combo">0</span></div>
-              <div class="stat-box"><span class="stat-label">TOTAL CORRECT</span><span class="stat-value" id="pb-correct">0</span></div>
-              <div class="stat-box"><span class="stat-label">TOTAL RUNS</span><span class="stat-value" id="pb-runs">0</span></div>
-            </div></section>
-            <section class="leaderboard-preview"><h3>LEADERBOARD</h3><div class="leaderboard-table" id="start-leaderboard"><div class="lb-row lb-header"><span>RANK</span><span>NAME</span><span>SCORE</span><span>LVL</span></div></div></section>
+            <div class="panel-kicker">ARCHIVE / HUNTER PROFILE</div><h2 id="records-title">RECORDS &amp; HUNTER PROFILE</h2>
+            <div id="records-content" class="records-content" aria-live="polite"></div>
           </div>
         </div>
 
@@ -132,6 +124,7 @@
           <div class="hub-panel__card"><button class="panel-close" type="button" data-close-panel aria-label="Close codex">×</button>
             <div class="panel-kicker">REFERENCE / SI CORE</div><h2 id="codex-title">SI CODEX</h2><p class="panel-lede">The seven base quantities used by every hunter.</p>
             <div class="codex-grid" id="codex-grid"></div>
+            <div class="codex-ladder" id="codex-ladder"></div>
           </div>
         </div>
 
@@ -259,6 +252,8 @@
         <div class="scan-result" id="scan-result" aria-live="polite" hidden><span class="scan-result__label">SCAN RESULT</span><strong id="scan-result-text">--</strong></div>
         <button class="hint-button" id="btn-hint" type="button" hidden>REVEAL HINT</button>
         <div class="hint-panel" id="hint-panel" hidden></div>
+        <button id="btn-si-ladder" class="si-ladder-toggle" type="button" aria-expanded="false" aria-controls="training-si-ladder" hidden>OPEN SI LADDER</button>
+        <div id="training-si-ladder" class="training-si-ladder" hidden></div>
         <div class="answers-grid" id="answers-grid">
           <button class="answer-btn" data-index="0"><span class="ans-key">1</span><span class="ans-text" id="ans-0">--</span></button>
           <button class="answer-btn" data-index="1"><span class="ans-key">2</span><span class="ans-text" id="ans-1">--</span></button>

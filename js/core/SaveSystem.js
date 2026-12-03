@@ -94,9 +94,14 @@ export class SaveSystem {
     out.bestCombo = num(data.bestCombo, defaults.bestCombo);
     out.totalCorrect = num(data.totalCorrect, defaults.totalCorrect);
     out.totalRuns = num(data.totalRuns, defaults.totalRuns);
+    out.expeditionRuns = num(data.expeditionRuns, defaults.expeditionRuns);
+    out.classicAnswersCorrect = num(data.classicAnswersCorrect, defaults.classicAnswersCorrect);
+    out.classicAnswersTotal = num(data.classicAnswersTotal, defaults.classicAnswersTotal);
+    out.expeditionAnswersCorrect = num(data.expeditionAnswersCorrect, defaults.expeditionAnswersCorrect);
+    out.expeditionAnswersTotal = num(data.expeditionAnswersTotal, defaults.expeditionAnswersTotal);
     out.xp = num(data.xp, defaults.xp);
 
-    out.rank = typeof data.rank === 'string'
+    out.rank = ['D', 'C', 'B', 'A', 'S'].includes(data.rank)
       ? data.rank
       : defaults.rank;
 
@@ -126,6 +131,11 @@ export class SaveSystem {
       tutorialSeen: false,
       xp: 0,
       rank: 'D',
+      expeditionRuns: 0,
+      classicAnswersCorrect: 0,
+      classicAnswersTotal: 0,
+      expeditionAnswersCorrect: 0,
+      expeditionAnswersTotal: 0,
       achievements: {}
     };
   }
@@ -142,6 +152,8 @@ export class SaveSystem {
   updateRunStats(run) {
     this.data.totalRuns++;
     this.data.totalCorrect += run.correctAnswers;
+    this.data.classicAnswersCorrect = (Number(this.data.classicAnswersCorrect) || 0) + (Number(run.correctAnswers) || 0);
+    this.data.classicAnswersTotal = (Number(this.data.classicAnswersTotal) || 0) + (Number(run.totalAnswers) || 0);
 
     if (run.level > this.data.bestLevel) {
       this.data.bestLevel = run.level;
@@ -323,5 +335,34 @@ export class SaveSystem {
       earned,
       ...progress
     };
+  }
+
+  addExpeditionProgression(run, archive = {}) {
+    if (!run || (run.phase && run.phase !== 'ended')) return false;
+    const correct = Number(run.correct) || 0;
+    const rooms = Array.isArray(run.history) ? run.history.length : Number(run.rooms) || 0;
+    const earned = Math.max(25, Math.floor(correct * 12 + rooms * 8 + (run.result?.won ? 50 : 0) + (run.ranked ? 15 : 0)));
+    this.data.xp = (Number(this.data.xp) || 0) + earned;
+    this.data.totalRuns = (Number(this.data.totalRuns) || 0) + 1;
+    this.data.expeditionRuns = (Number(this.data.expeditionRuns) || 0) + 1;
+    this.data.totalCorrect = (Number(this.data.totalCorrect) || 0) + correct;
+    this.data.expeditionAnswersCorrect = (Number(this.data.expeditionAnswersCorrect) || 0) + correct;
+    this.data.expeditionAnswersTotal = (Number(this.data.expeditionAnswersTotal) || 0) + (Number(run.total) || 0);
+    this.data.achievements ||= {};
+    this.data.achievements.firstExpedition = true;
+    if ((Number(run.bestStreak) || 0) >= 5) this.data.achievements.perfectStreak = true;
+    if ((Number(run.masteredCount) || 0) > 0) this.data.achievements.mistakeMastered = true;
+    if (run.result?.won === true) this.data.achievements.bossSlayer = true;
+
+    const learning = archive?.learning && typeof archive.learning === 'object' ? archive.learning : {};
+    const baseTopics = ['length', 'mass', 'time', 'current', 'temperature', 'amount', 'luminous'];
+    if (baseTopics.every(topic => (Number(learning[topic]?.runs ?? learning[topic]?.completedRuns) || 0) > 0)) {
+      this.data.achievements.allBaseTopics = true;
+    }
+
+    const progress = this.getProgression();
+    this.data.rank = progress.rank;
+    this.save();
+    return { earned, ...progress };
   }
 }

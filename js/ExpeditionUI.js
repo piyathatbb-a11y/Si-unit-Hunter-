@@ -1,5 +1,6 @@
-import { Expedition, TOPICS, ROOMS, SKILLS, RELICS, RULESET, QTE, qteGrade } from './systems/Expedition.js';
+import { Expedition, TOPICS, BASE_TOPICS, DERIVED_TOPICS, ROOMS, SKILLS, RELICS, RULESET, QTE, qteGrade, getBossMechanic } from './systems/Expedition.js';
 import { ExpeditionStore, dayKey } from './systems/ExpeditionStore.js';
+import { siLadderMarkup, updateSILadder } from './systems/SILadder.js';
 import { getSpritePath } from './data/spriteConfigs.js';
 import { ExpeditionEffects } from './systems/ExpeditionEffects.js';
 import { roomIcon, routePositions, routeCurve, ROUTE_SIZE } from './ui/routeMap.js';
@@ -22,7 +23,8 @@ const locale = (thai, english = thai) => {
   return getLanguage() === 'en' ? english : thai;
 };
 const localeTopic = topic => locale(TOPICS[topic], {
-  length: 'Length', mass: 'Mass', time: 'Time', area: 'Area', volume: 'Volume', speed: 'Speed'
+  length: 'Length', mass: 'Mass', time: 'Time', current: 'Electric current', temperature: 'Temperature',
+  amount: 'Amount of substance', luminous: 'Luminous intensity', area: 'Area', volume: 'Volume', speed: 'Speed'
 }[topic] ?? topic);
 const localeRoom = roomId => locale(ROOMS[roomId], {
   fight: 'Fight', elite: 'Elite', event: 'Event', shop: 'Shop', treasure: 'Treasure', rest: 'Rest', boss: 'Boss'
@@ -52,14 +54,19 @@ const button = (action, title, detail = '', disabled = false, primary = false) =
 const MOTION_TRIP_FORMAT = 'motion-trip';
 
 export class ExpeditionUI {
-  constructor(onExit) {
+  constructor(onExit, { audioSystem = null, saveSystem = null } = {}) {
     this.onExit = onExit;
+    this.audio = audioSystem;
+    this.saveSystem = saveSystem;
     this.motionTripStage = 'ready';
     let storage;
     try { storage = localStorage; } catch { storage = { getItem: () => null, setItem: () => { throw new Error('Storage unavailable'); } }; }
     this.store = new ExpeditionStore(storage);
     this.topic = 'length';
     this.mode = 'normal';
+    this.challengeSeed = '';
+    this.challengeNotice = '';
+    this.ladderOpen = false;
     this.game = null;
     this.frame = null;
     this.autoAdvanceTimer = null;
@@ -81,6 +88,13 @@ export class ExpeditionUI {
       const control = event.target.closest('[data-exp]');
       if (control && !control.disabled) this.act(control.dataset.exp);
     });
+    this.root.addEventListener('input', event => {
+      if (event.target.matches?.('[data-si-value]')) updateSILadder(this.root, getLanguage());
+      if (event.target.id === 'exp-challenge-seed') this.challengeSeed = event.target.value;
+    });
+    this.root.addEventListener('change', event => {
+      if (event.target.matches?.('[data-si-from], [data-si-to]')) updateSILadder(this.root, getLanguage());
+    });
     this.root.addEventListener('animationend', event => {
       const leg = event.target?.dataset?.motionMarker;
       if (leg) this.finishMotionLeg(leg);
@@ -92,6 +106,7 @@ export class ExpeditionUI {
     });
     document.addEventListener('keydown', event => {
       if (!this.root.classList.contains('active') || /INPUT|SELECT|TEXTAREA/.test(event.target.tagName) || event.repeat) return;
+      if (event.key === 'Escape' && this.ladderOpen) { event.preventDefault(); this.ladderOpen = false; this.render({ animate: false }); return; }
       if (this.effects.intro) {
         if (event.key === 'Escape') { event.preventDefault(); this.effects.finishIntro(); }
         if (event.key === 'Tab') { event.preventDefault(); this.root.querySelector('[data-exp="skip-entry"]')?.focus(); }
@@ -111,7 +126,7 @@ export class ExpeditionUI {
       if (next && this.game) {
         const seconds = Math.ceil((this.game.s.continueAt - Date.now()) / 1000);
         next.disabled = seconds > 0 || this.effects.busy;
-        next.textContent = seconds > 0 ? `อ่านวิธีคิด · ${seconds} วินาที` : 'ไปต่อ →';
+        next.textContent = seconds > 0 ? locale(`อ่านวิธีคิด · ${seconds} วินาที`, `Review logic · ${seconds}s`) : locale('ไปต่อ →', 'Next →');
       }
     }, 200);
   }
@@ -119,13 +134,38 @@ export class ExpeditionUI {
     this.cancelAdvance();
     this.effects.cancel();
     this.stopQte();
+    this.audio?.init?.();
     this.game = null;
     this.motionTripStage = 'ready';
+    this.ladderOpen = false;
     this.mode = mode;
+    const query = new URLSearchParams(window.location?.search || '');
+    const challengeSeed = query.get('seed');
+    const challengeTopic = query.get('topic');
+    if (challengeSeed && challengeSeed.trim().length <= 64) this.challengeSeed = challengeSeed.trim();
+    if (challengeTopic && Object.hasOwn(TOPICS, challengeTopic)) this.topic = challengeTopic;
     this.saved = this.store.load();
+    if (this.saved?.phase === 'ended') {
+      try {
+        const completed = Expedition.restore(this.saved);
+        completed.s.ranked = this.saved.ranked === true;
+        this.recordCompletedRun(completed);
+      } catch { /* Invalid old snapshots keep the recovery UI available. */ }
+    }
     document.querySelectorAll('.screen.active').forEach(s => s.classList.remove('active'));
     this.root.classList.add('active');
     this.render();
+  }
+  _syncAudioForResolution(turn, effect, grade, enemyHp) {
+    if (!this.audio) return;
+    if (turn === 'player') {
+      if (grade === 'PERFECT') this.audio.crit?.();
+      if (effect?.type === 'strike') this.audio.swordSlash?.();
+      else if (effect?.type === 'heal' || effect?.type === 'guard') this.audio.levelup?.();
+      if (enemyHp === 0) this.audio.kill?.();
+    } else if (effect?.type === 'damage' && effect.amount > 0) {
+      this.audio.playerHurt?.();
+    }
   }
   close() {
     this.cancelAdvance();
@@ -149,15 +189,71 @@ export class ExpeditionUI {
     if (this.root.classList.contains('active')) this.render({ animate: false });
   }
   persist() { if (this.game) this.store.save(this.game); }
+  recordCompletedRun(game = this.game) {
+    if (game?.s.phase !== 'ended') return false;
+    const alreadyRecorded = this.store.hasFinished(game);
+    const stored = this.store.record(game, game.s.nameSaved || '');
+    if (stored && !alreadyRecorded && this.saveSystem) {
+      const progression = this.saveSystem.addExpeditionProgression(game.s, this.store.archive());
+      if (progression) {
+        game.s.rankNotice = locale(`ได้รับ ${progression.earned} XP · ยศ ${progression.rank}`, `Earned ${progression.earned} XP · Rank ${progression.rank}`);
+      }
+    }
+    return stored;
+  }
+  async copyChallenge() {
+    if (this.mode !== 'normal' || this.game?.s.ranked) {
+      this.challengeNotice = locale('Challenge link ใช้ได้เฉพาะรอบทั่วไป', 'Challenge links are available for Casual runs only');
+      this.render({ animate: false });
+      return;
+    }
+    const inputSeed = this.root.querySelector('#exp-challenge-seed')?.value;
+    let seed = String(inputSeed ?? (this.challengeSeed || this.game?.s.seed || '')).trim();
+    if (!seed) seed = `CLASS-${this.topic.toUpperCase()}-${randomSeed().slice(0, 8)}`;
+    if (seed.length > 64) {
+      this.challengeNotice = locale('Seed ต้องมีความยาวไม่เกิน 64 ตัวอักษร', 'Challenge seed must be 64 characters or fewer');
+      this.render({ animate: false });
+      return;
+    }
+    this.challengeSeed = seed;
+    let challengeLink = `?seed=${encodeURIComponent(seed)}&topic=${encodeURIComponent(this.topic)}`;
+    try {
+      const current = window.location?.href;
+      if (current) {
+        const url = new URL(current);
+        url.searchParams.set('seed', seed);
+        url.searchParams.set('topic', this.topic);
+        challengeLink = url.toString();
+      }
+    } catch { /* The relative challenge link remains usable in a local file context. */ }
+    try {
+      const clipboard = globalThis.navigator?.clipboard;
+      if (!clipboard?.writeText) throw new Error('Clipboard API unavailable');
+      await clipboard.writeText(challengeLink);
+      this.challengeNotice = locale('คัดลอกลิงก์ Challenge แล้ว', 'Challenge link copied');
+    } catch {
+      this.challengeNotice = `${locale('คัดลอก Seed นี้หรือเปิดลิงก์ด้วยตนเอง:', 'Copy this seed or open this link manually:')} ${challengeLink}`;
+    }
+    this.render({ animate: false });
+  }
   start() {
     const date = dayKey();
     const ranked = this.mode === 'ranked';
     if (ranked && !this.store.startRanked(this.topic, date)) { this.render(); return; }
     this.motionTripStage = 'ready';
     const daily = this.mode !== 'normal';
-    const seed = daily ? `${RULESET}:${QTE.version}:${date}:${this.topic}` : `${Date.now()}:${randomSeed()}`;
-    this.game = new Expedition({ seed, topic: this.topic, ranked, dateKey: daily ? date : '', language: getLanguage() });
+    const customSeed = !daily ? String(this.root.querySelector('#exp-challenge-seed')?.value ?? this.challengeSeed).trim() : '';
+    if (customSeed.length > 64) {
+      this.challengeNotice = locale('Seed ต้องมีความยาวไม่เกิน 64 ตัวอักษร', 'Challenge seed must be 64 characters or fewer');
+      this.render();
+      return;
+    }
+    this.challengeSeed = customSeed;
+    this.challengeNotice = '';
+    const seed = daily ? `${RULESET}:${QTE.version}:${date}:${this.topic}` : customSeed || `${Date.now()}:${randomSeed()}`;
+    this.game = new Expedition({ seed, topic: this.topic, ranked, dateKey: daily ? date : '', language: getLanguage(), challenge: daily || Boolean(customSeed) });
     this.game.s.daily = daily;
+    this.game.s.challenge = daily || Boolean(customSeed);
     const learning = this.store.archive().learning[this.topic];
     if (Array.isArray(learning?.mistakes)) this.game.s.priorMistakes = learning.mistakes.filter(p => Array.isArray(p) && p.length === 2);
     this.persist();
@@ -166,6 +262,21 @@ export class ExpeditionUI {
   act(command) {
     const [action, arg] = command.split(':');
     if (action === 'menu') { this.close(); return; }
+    if (action === 'ladder-toggle') { this.ladderOpen = !this.ladderOpen; this.render({ animate: false }); return; }
+    if (action === 'copy-challenge') { this.copyChallenge(); return; }
+    if (action === 'mute') {
+      this.audio?.init?.();
+      this.audio?.toggleMuted?.();
+      const hubMute = document.getElementById('btn-mute');
+      if (hubMute && this.audio) {
+        const muted = this.audio.isMuted();
+        hubMute.classList?.toggle?.('is-muted', muted);
+        hubMute.setAttribute?.('aria-pressed', String(muted));
+        hubMute.textContent = getLanguage() === 'th' ? (muted ? 'เสียง: ปิด' : 'เสียง: เปิด') : (muted ? 'SOUND: OFF' : 'SOUND: ON');
+      }
+      this.render({ animate: false });
+      return;
+    }
     if (action === 'skip-entry') { this.effects.finishIntro(); return; }
     if (this.effects.busy) return;
     if (action === 'motion-outbound' && this.motionTripStage === 'ready') {
@@ -184,36 +295,69 @@ export class ExpeditionUI {
       this.render();
       return;
     }
-    if (action === 'topic') { this.topic = arg; this.render(); return; }
-    if (action === 'mode') { this.mode = arg; this.render(); return; }
+    if (action === 'topic') { this.challengeSeed = this.root.querySelector('#exp-challenge-seed')?.value ?? this.challengeSeed; this.topic = arg; this.render(); return; }
+    if (action === 'mode') { this.challengeSeed = this.root.querySelector('#exp-challenge-seed')?.value ?? this.challengeSeed; this.mode = arg; this.render(); return; }
     if (action === 'start') { this.start(); return; }
     if (action === 'resume') {
       try { this.game = Expedition.restore(this.saved); }
-      catch { this.saved = null; this.notice = 'ข้อมูลรอบเก่าใช้ไม่ได้ กรุณาเริ่มรอบใหม่'; }
+      catch { this.saved = null; this.notice = locale('ข้อมูลรอบเก่าใช้ไม่ได้ กรุณาเริ่มรอบใหม่', 'Saved round is incompatible; please start a new round'); }
       this.game?.setLanguage(getLanguage());
+      if (this.game?.s.enemy) {
+        const bgmType = this.game.s.enemy.boss ? 'boss' : 'battle';
+        this.audio?.playCombatBgm?.(bgmType);
+      }
       this.persist(); this.render(); return;
     }
-    if (action === 'new') { this.game = null; this.saved = this.store.load(); this.render(); return; }
+    if (action === 'new') {
+      this.audio?.playMenuBgm?.();
+      this.game = null; this.saved = this.store.load(); this.render(); return;
+    }
     if (!this.game) return;
     const s = this.game.s;
+    const prevPhase = s.phase;
     if (action === 'answer' && s.question?.motionTrip && this.motionTripStage !== 'complete') return;
     if (action === 'hit') { this.hitQte(); return; }
     const entry = action === 'node' && this.game.enter(arg) && s.phase === 'skill';
+    if (entry && s.enemy) {
+      this.audio?.monsterVoice?.(s.enemy.boss);
+      const bgmType = s.enemy.boss ? 'boss' : 'battle';
+      if (this.audio?.activeBgmType !== bgmType) this.audio?.playCombatBgm?.(bgmType);
+    }
     if (action === 'skill') this.game.chooseSkill(arg);
-    if (action === 'answer') this.game.answer(Number(arg));
+    if (action === 'answer') {
+      const turnBefore = s.turn;
+      const correct = this.game.answer(Number(arg));
+      if (correct) this.audio?.correct?.();
+      else {
+        this.audio?.wrong?.();
+        if (turnBefore !== 'event') this._syncAudioForResolution(turnBefore, s.effect, s.lastGrade, s.enemy?.hp);
+      }
+    }
     if (action === 'next') this.game.advance();
-    if (action === 'reward') this.game.takeReward(Number(arg));
-    if (action === 'replace') this.game.takeReward(s.pendingReward, arg);
+    if (action === 'reward' && this.game.takeReward(Number(arg))) this.audio?.levelup?.();
+    if (action === 'replace' && this.game.takeReward(s.pendingReward, arg)) this.audio?.levelup?.();
     if (action === 'cancel-replace' && s.phase === 'replace') s.phase = 'reward';
-    if (action === 'room') this.game.roomAction(arg);
+    if (action === 'room' && this.game.roomAction(arg) && arg !== 'leave') this.audio?.levelup?.();
     if (action === 'event') this.game.eventAction(arg);
-    if (action === 'kit') this.game.useKit();
+    if (action === 'kit' && this.game.useKit()) this.audio?.levelup?.();
     if (action === 'name') {
       const input = this.root.querySelector('#exp-callsign');
       this.store.rename(this.game, input.value);
       s.nameSaved = input.value.trim().slice(0, 16) || 'HUNTER';
     }
-    if (s.phase === 'ended') this.store.record(this.game, s.nameSaved);
+    if (s.phase === 'ended') {
+      const alreadyRecorded = this.store.hasFinished(this.game);
+      this.recordCompletedRun(this.game);
+      if (!alreadyRecorded) {
+        if (s.result?.won) this.audio?.levelup?.();
+        else {
+          this.audio?.gameover?.();
+          this.audio?.playGameOverBgm?.();
+        }
+      }
+    } else if (prevPhase !== 'map' && s.phase === 'map') {
+      this.audio?.playMenuBgm?.();
+    }
     this.persist();
     this.render({ entry });
   }
@@ -249,7 +393,11 @@ export class ExpeditionUI {
   hitQte(timedOut = false) {
     if (this.game?.s.phase !== 'qte') return;
     this.stopQte();
-    this.game.resolve(qteGrade((performance.now() - this.qteStart) / QTE.duration, timedOut));
+    const s = this.game.s;
+    const turn = s.turn;
+    const grade = qteGrade((performance.now() - this.qteStart) / QTE.duration, timedOut);
+    this.game.resolve(grade);
+    this._syncAudioForResolution(turn, s.effect, grade, s.enemy?.hp);
     this.persist(); this.render();
   }
   render({ entry = false, animate = true } = {}) {
@@ -257,11 +405,14 @@ export class ExpeditionUI {
     this.stopQte();
     this.effects.cancel();
     const s = this.game?.s;
+    if (!s || s.ranked || !['question', 'feedback'].includes(s.phase)) this.ladderOpen = false;
     const previousPhase = this.root.getAttribute('data-phase');
     this.root.setAttribute('data-phase', s?.phase || 'setup');
     this.root.lang = getLanguage();
+    const muted = this.audio?.isMuted?.() ?? false;
+    const muteLabel = locale(muted ? 'เสียง: ปิด' : 'เสียง: เปิด', muted ? 'SOUND: OFF' : 'SOUND: ON');
     this.root.innerHTML = `<div class="exp-shell">
-      <header class="exp-header"><div><span class="exp-kicker">UNIT HUNTER / EXPEDITION</span><h1>${s ? localeTopic(s.topic) : locale('เส้นทางแห่งมาตรวัด', 'Measurement route')}</h1></div>${button('menu', s && s.phase !== 'ended' ? locale('บันทึก / กลับเมนู', 'Save / Back to menu') : locale('กลับเมนู', 'Back to menu'))}</header>
+      <header class="exp-header"><div><span class="exp-kicker">UNIT HUNTER / EXPEDITION</span><h1>${s ? localeTopic(s.topic) : locale('เส้นทางแห่งมาตรวัด', 'Measurement route')}</h1></div><div class="exp-header-actions">${this.audio ? button('mute', muteLabel) : ''}${button('menu', s && s.phase !== 'ended' ? locale('บันทึก / กลับเมนู', 'Save / Back to menu') : locale('กลับเมนู', 'Back to menu'))}</div></header>
       ${this.store.error || this.notice ? `<p class="exp-warning" role="alert">${escape(this.store.error || this.notice)}</p>` : ''}
       ${s?.rankNotice ? `<p class="exp-warning">${escape(s.rankNotice)}</p>` : ''}
       ${s ? this.hud() : ''}
@@ -269,6 +420,7 @@ export class ExpeditionUI {
       ${entry && s?.enemy ? this.entryScene() : ''}
       <footer class="exp-footer"><span>${locale('ความรู้ → จังหวะ → ผลลัพธ์', 'Knowledge → timing → outcome')}</span><span>PERFECT 120% · GOOD 100% · BAD 75%</span></footer>
     </div>`;
+    updateSILadder(this.root, getLanguage());
     const enteringMap = s?.phase === 'map' && previousPhase !== 'map';
     const reducedMotion = window.matchMedia?.('(prefers-reduced-motion: reduce)')?.matches === true;
     if (!reducedMotion && enteringMap) {
@@ -321,10 +473,13 @@ export class ExpeditionUI {
     const daily = this.mode !== 'normal';
     const attempted = this.store.attempted(this.topic, dayKey());
     const learning = this.store.archive().learning[this.topic];
+    const topicGroup = (title, ids) => `<section class="exp-topic-group"><h3>${title}</h3><div class="exp-options">${ids.map(id => `<button class="exp-button ${id === this.topic ? 'is-selected' : ''}" data-exp="topic:${id}" aria-pressed="${id === this.topic}">${localeTopic(id)}</button>`).join('')}</div></section>`;
+    const challengeField = this.mode === 'normal' ? `<fieldset class="exp-challenge"><legend>${locale('Classroom / Challenge Seed', 'Classroom / Challenge Seed')}</legend><label for="exp-challenge-seed">${locale('Seed ใช้ร่วมกันเพื่อสร้างแผนที่และโจทย์ชุดเดียวกัน', 'Use one seed to share the same map and question sequence')}</label><div class="exp-challenge__controls"><input id="exp-challenge-seed" maxlength="64" autocomplete="off" value="${escape(this.challengeSeed)}" placeholder="CLASS-M2-01"><button type="button" class="exp-button" data-exp="copy-challenge">${locale('คัดลอกลิงก์ / Seed', 'Copy Challenge Link / Seed')}</button></div>${this.challengeNotice ? `<p class="exp-note" role="status">${escape(this.challengeNotice)}</p>` : ''}</fieldset>` : '';
     return `<div class="exp-setup"><div class="exp-kicker">${locale('01 / เตรียมออกเดินทาง', '01 / Prepare to depart')}</div><h2>${locale('เลือกความรู้ที่จะพาไปด้วย', 'Choose the knowledge to carry')}</h2>
       <p class="exp-lede">${locale('เดินผ่านแมพสุ่ม สร้างชุดสกิล แล้วใช้คำถามแปลงหน่วยเพื่อโจมตีและป้องกัน เป้าหมายหนึ่งเขต ประมาณ 10–15 นาที', 'Travel through a random map, build a skill set, and use unit-conversion questions to attack and defend. One target zone, roughly 10–15 minutes.')}</p>
-      <fieldset><legend>${locale('หัวข้อแปลงหน่วย', 'Conversion topics')}</legend><div class="exp-options">${Object.keys(TOPICS).map(id => `<button class="exp-button ${id === this.topic ? 'is-selected' : ''}" data-exp="topic:${id}" aria-pressed="${id === this.topic}">${localeTopic(id)}</button>`).join('')}</div></fieldset>
+      <fieldset><legend>${locale('หัวข้อแปลงหน่วย', 'Conversion topics')}</legend>${topicGroup(locale('SI Base (7)', 'SI Base (7)'), BASE_TOPICS)}${topicGroup(locale('Derived Units', 'Derived Units'), DERIVED_TOPICS)}</fieldset>
       <fieldset><legend>${locale('รูปแบบรอบ', 'Run format')}</legend><div class="exp-options">${[['normal', locale('เดินทางทั่วไป', 'Casual route'), locale('แมพใหม่ · พักแล้วเล่นต่อได้', 'New map · pause and resume anytime')], ['practice', locale('ฝึกรายวัน', 'Daily practice'), locale('แมพเดียวกับจัดอันดับ · ฝึกซ้ำได้', 'Same map as ranked · practice repeatedly')], ['ranked', locale('จัดอันดับรายวัน', 'Daily ranked'), locale('ครั้งเดียวต่อหัวข้อต่อวัน · ออกจากรอบหมดสิทธิ์อันดับ', 'One attempt per topic per day · leaving the run cancels ranked eligibility')]].map(([id, name, detail]) => `<button class="exp-button ${id === this.mode ? 'is-selected' : ''}" data-exp="mode:${id}" aria-pressed="${id === this.mode}"><strong>${name}</strong><small>${detail}</small></button>`).join('')}</div></fieldset>
+      ${challengeField}
       ${daily ? `<p class="exp-note">${locale('วันที่', 'Date')} ${dayKey()} · ${locale('เวลาไทย', 'Thailand time')} · ${locale('อันดับเฉพาะเครื่องนี้', 'This device only')} ${attempted ? locale('· ใช้สิทธิ์หัวข้อนี้แล้ว', '· this topic is already used') : ''}</p>` : ''}
       ${learning?.total ? `<p class="exp-note">${locale('ประวัติหัวข้อนี้:', 'This topic history:')} ${locale('ตอบถูก', 'Correct')} ${Number(learning.correct) || 0}/${Number(learning.total) || 0} ${locale('ข้อ', 'questions')}</p>` : ''}
       <div class="exp-actions">${button('start', locale('เริ่มเดินทาง →', 'Begin route →'), this.saved?.phase !== 'ended' && this.saved ? locale('เริ่มใหม่จะทับรอบที่บันทึกไว้', 'Starting a new run overwrites the saved round') : '', this.mode === 'ranked' && attempted, true)}${this.saved && this.saved.phase !== 'ended' ? button('resume', locale('เล่นรอบที่บันทึกต่อ', 'Resume saved run'), locale('รอบที่กลับมาเล่นต่อเป็นรอบทั่วไป', 'The resumed round continues as a casual run')) : ''}</div>
@@ -348,8 +503,14 @@ export class ExpeditionUI {
     if (s.phase === 'ended') return this.summary();
     if (s.phase === 'reward' || s.phase === 'replace') return this.rewards();
     if (s.phase === 'room') return this.room();
-    if (s.phase === 'event') return `<div class="exp-task"><span class="exp-kicker">เหตุการณ์ / ${s.history.length}</span><h2>${s.event.title}</h2><p class="exp-lede">${s.event.text}</p><div class="exp-choices">${s.event.choices.map(([action, label]) => button(`event:${action}`, label, '', (action === 'trade' && s.hp <= 12) || (action === 'repair' && s.gold < 20) || (action === 'help' && s.kits < 1))).join('')}</div></div>`;
+    if (s.phase === 'event') return `<div class="exp-task"><span class="exp-kicker">${locale('เหตุการณ์', 'EVENT')} / ${s.history.length}</span><h2>${s.event.title}</h2><p class="exp-lede">${s.event.text}</p><div class="exp-choices">${s.event.choices.map(([action, label]) => button(`event:${action}`, label, '', (action === 'trade' && s.hp <= 12) || (action === 'repair' && s.gold < 20) || (action === 'help' && s.kits < 1))).join('')}</div></div>`;
     return `<div class="exp-combat">${s.enemy ? this.enemy() : ''}<div class="exp-task">${this.task()}</div></div>`;
+  }
+  siLadderDrawer() {
+    const s = this.game?.s;
+    if (!s || s.ranked || !['question', 'feedback'].includes(s.phase)) return '';
+    const label = locale('เปิดบันได SI', 'Open SI Ladder');
+    return `<div class="exp-si-ladder"><button type="button" class="exp-ladder-toggle" data-exp="ladder-toggle" aria-expanded="${this.ladderOpen}" aria-controls="exp-si-ladder">${this.ladderOpen ? locale('ซ่อนบันได SI', 'Hide SI Ladder') : label}</button>${this.ladderOpen ? siLadderMarkup({ language: getLanguage(), id: 'exp-si-ladder', compact: true }) : ''}</div>`;
   }
   map() {
     const s = this.game.s;
@@ -381,7 +542,10 @@ export class ExpeditionUI {
   }
   enemy() {
     const s = this.game.s, e = s.enemy;
-    return `<aside class="exp-enemy"><span class="exp-kicker">${e.boss ? `BOSS / ${e.hp <= e.maxHp / 2 ? 'PHASE 02' : 'PHASE 01'}` : e.elite ? 'ELITE SIGNAL' : 'TARGET ACQUIRED'}</span><h3>${e.name}</h3>
+    const mechanic = getBossMechanic(e, getLanguage());
+    const phaseLabel = mechanic?.label || (e.boss ? 'BOSS' : '');
+    const armor = mechanic?.armor ?? e.armor;
+    return `<aside class="exp-enemy"><span class="exp-kicker">${e.boss ? `BOSS / ${phaseLabel}` : e.elite ? 'ELITE SIGNAL' : 'TARGET ACQUIRED'}</span><h3>${e.name}</h3>
       <div class="exp-enemy-visual battle-stage">
         <div class="exp-sprite-placeholder" data-exp-placeholder aria-hidden="true" style="display:none">SIGNAL</div>
         <img data-exp-sprite src="${getSpritePath(e.sprite, 'idle', 1)}" alt="${e.name}">
@@ -389,7 +553,7 @@ export class ExpeditionUI {
         <div class="battle-vfx" aria-hidden="true"><span class="vfx-ring"></span><span class="vfx-slash"></span><span class="vfx-sparks"></span></div>
         <span class="dmg-number exp-damage-float" data-exp-float aria-hidden="true"></span>
         <div class="death-cutscene exp-death" data-exp-death hidden aria-hidden="true"><div class="death-cutscene__reticle"></div><div class="death-cutscene__copy">TARGET PURGED</div><div class="death-cutscene__sub">${locale('กำจัดศัตรูแล้ว', 'Enemy eliminated')}</div></div>
-      </div><strong>HP ${e.hp} / ${e.maxHp}</strong><meter min="0" max="${e.maxHp}" value="${e.hp}" aria-label="${locale('พลังชีวิตศัตรู', 'Enemy HP')}"></meter><p class="exp-intent">${locale('ท่าถัดไป:', 'Next move:')} ${locale(e.attacks % 3 === 2 ? 'โจมตีหนัก' : 'โจมตี', e.attacks % 3 === 2 ? 'Heavy attack' : 'Attack')} ${this.game.intentDamage()}<small>${locale('เกราะ', 'Armor')} ${e.armor}${s.ward ? ` · ${locale('เกราะรับของเรา', 'Our guard')} ${s.ward}` : ''}</small></p></aside>`;
+      </div><strong>HP ${e.hp} / ${e.maxHp}</strong><meter min="0" max="${e.maxHp}" value="${e.hp}" aria-label="${locale('พลังชีวิตศัตรู', 'Enemy HP')}"></meter>${mechanic ? `<p class="exp-boss-mechanic" role="status" title="${escape(mechanic.text)}"><strong>${mechanic.label}</strong> · ${escape(mechanic.text)}</p>` : ''}<p class="exp-intent">${locale('ท่าถัดไป:', 'Next move:')} ${locale(e.attacks % 3 === 2 ? 'โจมตีหนัก' : 'โจมตี', e.attacks % 3 === 2 ? 'Heavy attack' : 'Attack')} ${this.game.intentDamage()}<small>${locale('เกราะ', 'Armor')} ${armor}${e.boss ? ` · ${locale('ตัวคูณแรงโจมตี', 'Impact factor')} ${mechanic?.impactMultiplier ?? e.impactMultiplier ?? e.speed}` : ''}${s.ward ? ` · ${locale('เกราะรับของเรา', 'Our guard')} ${s.ward}` : ''}</small></p></aside>`;
   }
   entryScene() {
     const e = this.game.s.enemy;
@@ -467,10 +631,11 @@ export class ExpeditionUI {
   }
   task() {
     const s = this.game.s;
+    const ladder = this.siLadderDrawer();
     if (s.phase === 'skill') return `<span class="exp-kicker">${locale('YOUR TURN / เลือกสกิล', 'YOUR TURN / Choose a skill')}</span><h2>${locale('จะรับมืออย่างไร?', 'How will you handle it?')}</h2><p class="exp-note">${locale('สกิลพิเศษ 4 ช่อง · โจมตีพื้นฐานพร้อมใช้เสมอ · พลังโจมตีเพิ่ม', '4 skill slots · basic strike always available · attack power bonus')} ${s.bonus}</p><div class="exp-skills">${['basic', ...s.skills].map(id => button(`skill:${id}`, `${localeSkill(id)}${s.levels[id] ? ` +${s.levels[id]}` : ''}`, (s.cooldowns[id] || 0) > 0 ? `${locale('พร้อมใช้อีก', 'Ready again in')} ${s.cooldowns[id]} ${locale('ตา', 'turns')}` : localeSkillDescription(id), (s.cooldowns[id] || 0) > 0, id === 'basic')).join('')}</div>`;
     if (s.phase === 'question') {
       const answersDisabled = Boolean(s.question.motionTrip && this.motionTripStage !== 'complete');
-      return `<span class="exp-kicker">${s.turn === 'enemy' ? locale('DEFEND / ตอบเพื่อป้องกัน', 'DEFEND / Answer to guard') : s.turn === 'event' ? locale('LEARNING / โจทย์เสริม', 'LEARNING / Extra drill') : `ATTACK / ${localeSkill(s.selected)}`} · ${s.question.format?.toUpperCase() || 'CONVERT'}</span>${s.question.diagram ? this.questionDiagram(s.question.diagram) : ''}${s.question.motionTrip ? this.motionTripSimulation(s.question.motionTrip) : ''}<h2>${escape(s.question.text)}</h2><p class="exp-note">${s.turn === 'event' ? locale('เลือกคำตอบเพื่อรับรางวัลและดูวิธีคิด', 'Choose an answer to earn a reward and review the reasoning') : s.turn === 'enemy' ? locale('Perfect รับ 75% · Good รับ 100% · Bad รับ 115%', 'Perfect gives 75% · Good gives 100% · Bad gives 115%') : locale('Perfect ทำผล 120% · Good 100% · Bad 75%', 'Perfect hits 120% · Good 100% · Bad 75%')} · ${locale('ไม่มีเวลาบังคับตอบ', 'No hard timer on the answer')}</p><div class="exp-answers">${s.question.options.map((n, i) => button(`answer:${i}`, `<span class="exp-key">${i + 1}</span> ${escape(n)}`, '', answersDisabled)).join('')}</div>`;
+      return `<span class="exp-kicker">${s.turn === 'enemy' ? locale('DEFEND / ตอบเพื่อป้องกัน', 'DEFEND / Answer to guard') : s.turn === 'event' ? locale('LEARNING / โจทย์เสริม', 'LEARNING / Extra drill') : `ATTACK / ${localeSkill(s.selected)}`} · ${s.question.format?.toUpperCase() || 'CONVERT'}</span>${s.question.diagram ? this.questionDiagram(s.question.diagram) : ''}${s.question.motionTrip ? this.motionTripSimulation(s.question.motionTrip) : ''}<h2>${escape(s.question.text)}</h2><p class="exp-note">${s.turn === 'event' ? locale('เลือกคำตอบเพื่อรับรางวัลและดูวิธีคิด', 'Choose an answer to earn a reward and review the reasoning') : s.turn === 'enemy' ? locale('Perfect รับ 75% · Good รับ 100% · Bad รับ 115%', 'Perfect gives 75% · Good gives 100% · Bad gives 115%') : locale('Perfect ทำผล 120% · Good 100% · Bad 75%', 'Perfect hits 120% · Good 100% · Bad 75%')} · ${locale('ไม่มีเวลาบังคับตอบ', 'No hard timer on the answer')}</p>${ladder}<div class="exp-answers">${s.question.options.map((n, i) => button(`answer:${i}`, `<span class="exp-key">${i + 1}</span> ${escape(n)}`, '', answersDisabled)).join('')}</div>`;
     }
     if (s.phase === 'qte') {
       const defense = s.turn === 'enemy';
@@ -483,7 +648,7 @@ export class ExpeditionUI {
     if (s.phase === 'feedback') {
       const wait = Date.now() < s.continueAt;
       const auto = s.answerCorrect && s.turn !== 'event';
-      return `<span class="exp-kicker">${s.turn === 'event' ? 'LEARNING RESULT' : s.turn === 'enemy' ? 'DEFENSE RESULT' : 'SKILL RESULT'}</span><div class="exp-result-stamp exp-grade--${s.lastGrade || 'GOOD'}" aria-hidden="true">${s.lastGrade || (s.answerCorrect ? 'GOOD' : 'BAD')}</div><h2 class="exp-grade exp-grade--${s.lastGrade || 'GOOD'}">${s.feedback}</h2><p>${s.answerCorrect ? locale('คำตอบถูกต้อง', 'Correct answer') : locale('คำตอบยังไม่ถูก ลองดูวิธีคิดด้วยกัน', 'Incorrect answer — review the logic')}</p>${auto ? `<p class="exp-auto-note">${locale('กำลังไปตาถัดไป…', 'Advancing to the next turn…')}</p>` : ''}<div class="exp-explanation">${escape(s.question.explanation)}</div>${button('next', wait ? locale('อ่านวิธีคิด · 3 วินาที', 'Review logic · 3 seconds') : locale('ไปต่อ →', 'Next →'), '', wait, true)}`;
+      return `<span class="exp-kicker">${s.turn === 'event' ? 'LEARNING RESULT' : s.turn === 'enemy' ? 'DEFENSE RESULT' : 'SKILL RESULT'}</span><div class="exp-result-stamp exp-grade--${s.lastGrade || 'GOOD'}" aria-hidden="true">${s.lastGrade || (s.answerCorrect ? 'GOOD' : 'BAD')}</div><h2 class="exp-grade exp-grade--${s.lastGrade || 'GOOD'}">${s.feedback}</h2><p>${s.answerCorrect ? locale('คำตอบถูกต้อง', 'Correct answer') : locale('คำตอบยังไม่ถูก ลองดูวิธีคิดด้วยกัน', 'Incorrect answer — review the logic')}</p>${auto ? `<p class="exp-auto-note">${locale('กำลังไปตาถัดไป…', 'Advancing to the next turn…')}</p>` : ''}<div class="exp-explanation">${escape(s.question.explanation)}</div>${ladder}${button('next', wait ? locale('อ่านวิธีคิด · 3 วินาที', 'Review logic · 3 seconds') : locale('ไปต่อ →', 'Next →'), '', wait, true)}`;
     }
     return '';
   }
@@ -502,10 +667,34 @@ export class ExpeditionUI {
     const bought = action => s.purchases?.includes(`${s.current}:${action}`);
     return `<div class="exp-task"><span class="exp-kicker">${locale('RECOVERY / เตรียมตัวก่อนเดินต่อ', 'RECOVERY / Prepare before moving on')}</span><h2>${rest ? locale('พักฟื้น หรือพัฒนาสกิล?', 'Rest and recover or improve a skill?') : locale('ร้านเสบียงสนาม', 'Field supply shop')}</h2><p class="exp-lede">${rest ? locale('เลือกได้หนึ่งอย่าง แล้วเดินทางต่อ', 'Choose one option, then continue') : locale('แต่ละรายการซื้อได้ครั้งเดียวในร้านนี้', 'Each item can be bought once in this shop')}</p><div class="exp-choices">${rest ? button('room:rest', locale('ฟื้น HP 36', 'Restore HP 36')) + s.skills.map(id => button(`room:${id}`, `${locale('อัปเกรด', 'Upgrade')} ${localeSkill(id)}`, id === 'focus' ? locale('เพิ่มเกราะ 2', 'Gain 2 shield') : locale('เพิ่มพลังสกิล 4', 'Increase skill power by 4'))).join('') : [button('room:heal', locale('ฟื้น HP 35', 'Restore HP 35'), locale('20 เหรียญ', '20 gold'), s.gold < 20 || s.hp === s.maxHp || bought('heal')), button('room:kit', locale('ชุดซ่อม +1', 'Repair kit +1'), locale('25 เหรียญ', '25 gold'), s.gold < 25 || bought('kit')), button('room:relic', locale('ไอเทมติดตัว', 'Equipped relic'), `${locale('45 เหรียญ', '45 gold')} · ${localeRelic(Object.keys(RELICS).find(id => !s.relics.includes(id)) || 'clock') || locale('ครบแล้ว', 'Full')}`, s.gold < 45 || s.relics.length === Object.keys(RELICS).length || bought('relic'))].join('')}</div>${button('room:leave', locale('เดินทางต่อ →', 'Continue →'))}</div>`;
   }
+  diagnosticSummary() {
+    const s = this.game.s;
+    const labels = {
+      scale_power: locale('เลื่อนจุดทศนิยมผิดจำนวนหลัก', 'Decimal shift / scale error'),
+      direction_or_magnitude: locale('สับสนทิศทางหรือขนาดหน่วย', 'Direction or magnitude error'),
+      near_miss: locale('คำตอบใกล้เคียง', 'Near miss')
+    };
+    const counts = s.diagnostics?.counts || {};
+    const ranked = Object.entries(labels).sort((a, b) => (Number(counts[b[0]]) || 0) - (Number(counts[a[0]]) || 0));
+    const most = Number(counts[ranked[0]?.[0]]) > 0 ? `<p>${locale('รูปแบบที่พลาดบ่อยที่สุด:', 'Most common error pattern:')} <strong>${ranked[0][1]}</strong> (${counts[ranked[0][0]]})</p>` : `<p>${locale('ยังไม่พบรูปแบบคำตอบผิด', 'No incorrect-answer pattern recorded')}</p>`;
+    const pairs = new Map();
+    for (const pair of s.mistakes || []) {
+      if (!Array.isArray(pair) || pair.length !== 2) continue;
+      const key = pair.join(' → ');
+      pairs.set(key, (pairs.get(key) || 0) + 1);
+    }
+    const weak = [...pairs].sort((a, b) => b[1] - a[1]).slice(0, 3);
+    const practice = weak.length
+      ? `<p>${locale('คู่หน่วยที่ควรฝึกต่อ:', 'Unit pairs to practice next:')} ${weak.map(([pair, count]) => `<strong>${escape(pair)}</strong> ×${count}`).join(' · ')}</p>`
+      : `<p>${locale('ไม่มีคู่หน่วยค้างฝึกในรอบนี้', 'No unit pairs remain on the practice list.')}</p>`;
+    return `<div class="exp-explanation exp-diagnostics"><h3>${locale('สรุปจุดพลาด', 'Mistake diagnostics')}</h3>${most}${practice}<p>${locale('คู่หน่วยที่ทบทวนจนคล่อง:', 'Unit pairs mastered:')} <strong>${Number(s.masteredCount) || 0}</strong></p></div>`;
+  }
   summary() {
     const s = this.game.s;
     const accuracy = s.total ? Math.round(s.correct / s.total * 100) : 0;
-    return `<div class="exp-task"><span class="exp-kicker">EXPEDITION COMPLETE</span><h2>${s.result.won ? locale('ผ่านเขตมาตรวัดแล้ว', 'Cleared the measurement sector') : locale('การเดินทางครั้งนี้จบลง', 'This route has ended')}</h2><p class="exp-lede">${s.result.won ? `${locale('จบใน', 'Finished in')} ${time(s.result.elapsed)}` : `${locale('ไปถึงห้องที่', 'Reached room')} ${s.history.length} · ${locale('ใช้เวลา', 'Time used')} ${time(s.result.elapsed)}`} · ${locale('ตอบถูก', 'Correct')} ${s.correct}/${s.total} (${accuracy}%)</p><p>${locale('บิลด์เริ่มใหม่ในรอบหน้า ประวัติการเรียนยังเก็บไว้', 'Builds reset next run, but learning history is kept')}</p>${s.mistakes.length ? `<div class="exp-explanation"><h3>${locale('หัวข้อที่ควรทบทวน', 'Topics to revisit')}</h3><p>${[...new Set(s.mistakes.map(pair => pair.join(' → ')))].map(escape).join(' · ')}</p></div>` : `<p class="exp-note">${locale('ไม่มีคำตอบผิดในรอบนี้', 'No incorrect answers in this run')}</p>`}<label for="exp-callsign">${locale('ชื่อเล่นในบันทึกเครื่องนี้', 'Nickname in this device record')}</label><div class="exp-name"><input id="exp-callsign" maxlength="16" placeholder="HUNTER" value="${escape(s.nameSaved || '')}">${button('name', locale('บันทึกชื่อ', 'Save name'))}</div>${s.nameSaved ? `<p role="status">${locale('บันทึกชื่อแล้ว', 'Name saved')}</p>` : ''}${this.leaderboard(s.topic, s.ranked, s.dateKey)}<div class="exp-actions">${button('new', locale('เตรียมรอบใหม่ →', 'Prepare new round →'), '', false, true)}${button('menu', locale('กลับเมนู', 'Back to menu'))}</div></div>`;
+    const masteredNote = s.masteredCount > 0 ? `<p class="exp-note">${locale(`ฝึกทวนจนเข้าใจแล้ว ${s.masteredCount} ข้อ`, `Mastered ${s.masteredCount} reviewed conversion(s)`)}</p>` : '';
+    const share = !s.ranked && !s.daily ? button('copy-challenge', locale('คัดลอกลิงก์ Challenge', 'Copy Challenge Link')) : '';
+    return `<div class="exp-task"><span class="exp-kicker">EXPEDITION COMPLETE</span><h2>${s.result.won ? locale('ผ่านเขตมาตรวัดแล้ว', 'Cleared the measurement sector') : locale('การเดินทางครั้งนี้จบลง', 'This route has ended')}</h2><p class="exp-seed-badge"><span>${locale('Seed รอบนี้:', 'Run seed:')} <strong>${escape(s.seed)}</strong></span>${share}</p><p class="exp-lede">${s.result.won ? `${locale('จบใน', 'Finished in')} ${time(s.result.elapsed)}` : `${locale('ไปถึงห้องที่', 'Reached room')} ${s.history.length} · ${locale('ใช้เวลา', 'Time used')} ${time(s.result.elapsed)}`} · ${locale('ตอบถูก', 'Correct')} ${s.correct}/${s.total} (${accuracy}%)</p><p>${locale('บิลด์เริ่มใหม่ในรอบหน้า ประวัติการเรียนยังเก็บไว้', 'Builds reset next run, but learning history is kept')}</p>${masteredNote}${this.diagnosticSummary()}<label for="exp-callsign">${locale('ชื่อเล่นในบันทึกเครื่องนี้', 'Nickname in this device record')}</label><div class="exp-name"><input id="exp-callsign" maxlength="16" placeholder="HUNTER" value="${escape(s.nameSaved || '')}">${button('name', locale('บันทึกชื่อ', 'Save name'))}</div>${s.nameSaved ? `<p role="status">${locale('บันทึกชื่อแล้ว', 'Name saved')}</p>` : ''}${this.leaderboard(s.topic, s.ranked, s.dateKey)}<div class="exp-actions">${button('new', locale('เตรียมรอบใหม่ →', 'Prepare new round →'), '', false, true)}${button('menu', locale('กลับเมนู', 'Back to menu'))}</div></div>`;
   }
   leaderboard(topic, ranked, date) {
     const rows = this.store.leaders(topic, ranked, date);

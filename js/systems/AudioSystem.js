@@ -2,6 +2,8 @@
 // UNIT HUNTER â€” AudioSystem (Web Audio API)
 // ============================================
 
+const MUTE_KEY = 'unitHunterMuted';
+
 export class AudioSystem {
   constructor() {
     this.ctx = null;
@@ -12,6 +14,32 @@ export class AudioSystem {
     this.activeBgmType = null;
     this.nextTrackIndex = { battle: 0, boss: 0, gameover: 0 };
     this.bgmToken = 0;
+    try {
+      this.muted = localStorage.getItem(MUTE_KEY) === 'true';
+    } catch {
+      this.muted = false;
+    }
+  }
+
+  isMuted() {
+    return this.muted;
+  }
+
+  setMuted(value) {
+    this.muted = Boolean(value);
+    try {
+      localStorage.setItem(MUTE_KEY, String(this.muted));
+    } catch { /* Mute preference applies for this session only. */ }
+    if (this.outBus) {
+      this.outBus.gain.value = this.muted ? 0 : 1.0;
+    }
+    if (this.menuBgm) this.menuBgm.muted = this.muted;
+    if (this.activeBgm) this.activeBgm.muted = this.muted;
+    return this.muted;
+  }
+
+  toggleMuted() {
+    return this.setMuted(!this.muted);
   }
 
   init() {
@@ -32,7 +60,7 @@ export class AudioSystem {
         this.bgmBus = this.ctx.createGain();
         this.bgmBus.gain.value = 0.9;
         this.outBus = this.ctx.createGain();
-        this.outBus.gain.value = 1.0;
+        this.outBus.gain.value = this.muted ? 0 : 1.0;
         this.master.connect(this.limiter);
         this.limiter.connect(this.outBus);
         this.bgmBus.connect(this.outBus);
@@ -74,6 +102,7 @@ export class AudioSystem {
       this.menuBgm.volume = 0.28;
       this.menuBgm.preload = 'auto';
     }
+    this.menuBgm.muted = this.muted;
     this._routeBgm(this.menuBgm);
     this.resume();
     this.menuBgm.play().catch(() => {});
@@ -98,6 +127,7 @@ export class AudioSystem {
     this.nextTrackIndex[type] = (index + 1) % list.length;
     const audio = new Audio(list[index]);
     audio.volume = type === 'gameover' ? 0.32 : 0.28;
+    audio.muted = this.muted;
     audio.preload = 'auto';
     const token = ++this.bgmToken;
     audio.addEventListener('ended', () => {
@@ -129,7 +159,7 @@ export class AudioSystem {
   playGameOverBgm() { this.playCombatBgm('gameover'); }
 
   playTone(freq, duration, type = 'sine', volume = 0.15) {
-    if (!this.ctx) return;
+    if (!this.ctx || this.muted) return;
     this.resume();
     const osc = this.ctx.createOscillator();
     const gain = this.ctx.createGain();
@@ -159,7 +189,7 @@ export class AudioSystem {
   }
 
   swordSlash() {
-    if (!this.ctx) return;
+    if (!this.ctx || this.muted) return;
     this.resume();
     if (!this._canPlay('swordSlash', 60)) return;
     const now = this.ctx.currentTime;
@@ -180,7 +210,7 @@ export class AudioSystem {
   }
 
   playerHurt() {
-    if (!this.ctx) return;
+    if (!this.ctx || this.muted) return;
     this.resume();
     if (!this._canPlay('playerHurt', 60)) return;
     const now = this.ctx.currentTime;
@@ -199,7 +229,7 @@ export class AudioSystem {
   }
 
   monsterVoice(isBoss = false) {
-    if (!this.ctx) return;
+    if (!this.ctx || this.muted) return;
     this.resume();
     if (!this._canPlay('monsterVoice', 300)) return;
     const now = this.ctx.currentTime, base = isBoss ? 70 : 150, duration = isBoss ? 0.70 : 0.35, volume = isBoss ? 0.22 : 0.16;

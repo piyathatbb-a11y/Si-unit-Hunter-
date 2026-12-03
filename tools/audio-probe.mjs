@@ -1,6 +1,6 @@
 import puppeteer from 'puppeteer';
 
-const url = 'http://127.0.0.1:5173/';
+const url = process.env.URL || 'http://127.0.0.1:4173/';
 const browser = await puppeteer.launch({
   headless: 'new',
   executablePath: 'C:\\Program Files\\Google\\Chrome\\Application\\chrome.exe',

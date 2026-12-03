@@ -62,5 +62,7 @@ test('actual main entry point initializes and hub buttons open the new expeditio
   assert.match(root.innerHTML, /data-exp="mode:ranked" aria-pressed="true"/);
   assert.match(root.innerHTML, /Thailand time/);
   document.getElementById('btn-records').click();
-  assert.match(root.innerHTML, /Rank casual · Length · this device only/);
+  assert.equal(document.getElementById('hub-panel-records').hidden, false);
+  assert.match(document.getElementById('records-content').innerHTML, /Hunter Profile/);
+  assert.match(document.getElementById('records-content').innerHTML, /Casual leaderboard on this device/);
 });

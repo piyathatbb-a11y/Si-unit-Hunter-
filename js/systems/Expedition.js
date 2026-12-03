@@ -6,10 +6,16 @@ export const TOPICS = {
   length: 'ความยาว',
   mass: 'มวล',
   time: 'เวลา',
+  current: 'กระแสไฟฟ้า',
+  temperature: 'อุณหภูมิ',
+  amount: 'ปริมาณสาร',
+  luminous: 'ความเข้มการส่องสว่าง',
   area: 'พื้นที่',
   volume: 'ปริมาตร',
   speed: 'ความเร็ว'
 };
+export const BASE_TOPICS = Object.freeze(['length', 'mass', 'time', 'current', 'temperature', 'amount', 'luminous']);
+export const DERIVED_TOPICS = Object.freeze(['area', 'volume', 'speed']);
 export const ROOMS = { fight: 'ต่อสู้', elite: 'อีลิต', event: 'เหตุการณ์', shop: 'ร้านค้า', treasure: 'สมบัติ', rest: 'จุดพัก', boss: 'บอส' };
 export const GRADES = { PERFECT: { attack: 1.2, defense: 0.75 }, GOOD: { attack: 1, defense: 1 }, BAD: { attack: 0.75, defense: 1.15 } };
 export const SKILLS = {
@@ -31,6 +37,10 @@ const UNITS = {
   length: [['mm', 0.001], ['cm', 0.01], ['m', 1], ['km', 1000]],
   mass: [['µg', 0.000001], ['mg', 0.001], ['g', 1], ['kg', 1000]],
   time: [['ms', 0.001], ['s', 1], ['min', 60], ['h', 3600]],
+  current: [['µA', 0.000001], ['mA', 0.001], ['A', 1], ['kA', 1000]],
+  temperature: [['mK', 0.001], ['K', 1], ['kK', 1000]],
+  amount: [['µmol', 0.000001], ['mmol', 0.001], ['mol', 1], ['kmol', 1000]],
+  luminous: [['mcd', 0.001], ['cd', 1], ['kcd', 1000]],
   area: [['cm²', 0.0001], ['m²', 1], ['ha', 10000], ['km²', 1000000]],
   volume: [['µL', 0.000001], ['mL', 0.001], ['L', 1], ['m³', 1000]],
   speed: [['cm/s', 0.01], ['m/s', 1], ['km/h', 1 / 3.6], ['km/s', 1000]]
@@ -43,7 +53,11 @@ const WORD_PROBLEM_CONTEXTS = {
   time: ['เครื่องจักรทำงานเป็นเวลา', 'สัญญาณมีระยะเวลา', 'กระบวนการใช้เวลา'],
   area: ['สวนมีพื้นที่', 'พื้นห้องมีพื้นที่', 'สนามมีพื้นที่'],
   volume: ['ภาชนะบรรจุ', 'ถังเก็บน้ำมีปริมาตร', 'ขวดมีปริมาตร'],
-  speed: ['ยานพาหนะเคลื่อนที่ด้วยความเร็ว', 'นักวิ่งเคลื่อนที่ด้วยความเร็ว', 'กระแสไหลด้วยอัตราเร็ว']
+  speed: ['ยานพาหนะเคลื่อนที่ด้วยความเร็ว', 'นักวิ่งเคลื่อนที่ด้วยความเร็ว', 'กระแสไหลด้วยอัตราเร็ว'],
+  current: ['วงจรไฟฟ้ามีกระแส', 'เซนเซอร์อ่านกระแสไฟฟ้า', 'อุปกรณ์ใช้กระแสไฟฟ้า'],
+  temperature: ['ห้องทดลองมีอุณหภูมิ', 'เซนเซอร์วัดอุณหภูมิได้', 'ตัวอย่างมีอุณหภูมิ'],
+  amount: ['ตัวอย่างมีปริมาณสาร', 'สารละลายมีปริมาณสาร', 'เครื่องปฏิกรณ์ใช้ปริมาณสาร'],
+  luminous: ['แหล่งกำเนิดแสงมีความเข้ม', 'หลอดไฟมีความเข้มการส่องสว่าง', 'เซนเซอร์วัดความเข้มแสง']
 };
 const unitFactor = (topic, key) => UNITS[topic]?.find(([unit]) => unit === key)?.[1];
 const normalize = value => Number(value.toPrecision(9));
@@ -71,12 +85,93 @@ export function getQuestionUnitKeys(topic) {
   return UNITS[topic]?.map(([unit]) => unit) || [];
 }
 const EVENTS = [
-  { id: 'lab', title: 'ห้องทดลองร้าง', text: 'เครื่องทดสอบยังทำงาน ลองใช้ความรู้เพื่อเปิดคลัง', choices: [['quiz', 'ทำโจทย์เสริม · ถูกได้เงิน 30 ผิดได้เงิน 5 พร้อมเฉลย'], ['leave', 'เดินต่อ']] },
-  { id: 'trade', title: 'แท่นแลกเปลี่ยน', text: 'ใช้พลังชีวิตปรับเครื่องมือให้แรงขึ้น', choices: [['trade', 'เสีย HP 12 · เพิ่มพลังโจมตีทุกสกิล 2'], ['leave', 'ปฏิเสธ']] },
-  { id: 'archive', title: 'คลังความรู้', text: 'ฝึกแนวคิดที่เคยพลาด หรือรับเสบียงแล้วเดินทางต่อ', choices: [['review', 'ทำโจทย์ทบทวน · รับพลังโจมตี +1 ไม่ว่าตอบถูกหรือผิด'], ['coins', 'รับเงิน 15 แล้วเดินต่อ']] },
-  { id: 'machine', title: 'เครื่องจักรชำรุด', text: 'ซ่อมเครื่องส่งเสบียงเพื่อเตรียมรับศัตรู', choices: [['repair', 'จ่าย 20 เหรียญ · ฟื้น HP 35'], ['leave', 'เดินต่อ']] },
-  { id: 'traveler', title: 'นักเดินทางบาดเจ็บ', text: 'แบ่งชุดซ่อมสนามให้ผู้เดินทาง แล้วรับเครื่องมือของเขา', choices: [['help', 'ใช้ชุดซ่อม 1 ชิ้น · รับไอเทมติดตัว'], ['leave', 'เดินต่อ']] }
+  {
+    id: 'lab',
+    title: 'ห้องทดลองร้าง',
+    titleEn: 'Abandoned Lab',
+    text: 'เครื่องทดสอบยังทำงาน ลองใช้ความรู้เพื่อเปิดคลัง',
+    textEn: 'The test rig is still active. Answer correctly to unlock the cache.',
+    choices: [['quiz', 'ทำโจทย์เสริม · ถูกได้เงิน 30 ผิดได้เงิน 5 พร้อมเฉลย'], ['leave', 'เดินต่อ']],
+    choicesEn: [['quiz', 'Solve bonus drill · +30 gold if right, +5 with explanation if wrong'], ['leave', 'Continue']]
+  },
+  {
+    id: 'trade',
+    title: 'แท่นแลกเปลี่ยน',
+    titleEn: 'Exchange Altar',
+    text: 'ใช้พลังชีวิตปรับเครื่องมือให้แรงขึ้น',
+    textEn: 'Spend health to overcharge your skill rig.',
+    choices: [['trade', 'เสีย HP 12 · เพิ่มพลังโจมตีทุกสกิล 2'], ['leave', 'ปฏิเสธ']],
+    choicesEn: [['trade', 'Lose 12 HP · gain +2 power for all skills'], ['leave', 'Decline']]
+  },
+  {
+    id: 'archive',
+    title: 'คลังความรู้',
+    titleEn: 'Knowledge Archive',
+    text: 'ฝึกแนวคิดที่เคยพลาด หรือรับเสบียงแล้วเดินทางต่อ',
+    textEn: 'Review a previously missed conversion or take supplies and move on.',
+    choices: [['review', 'ทำโจทย์ทบทวน · รับพลังโจมตี +1 ไม่ว่าตอบถูกหรือผิด'], ['coins', 'รับเงิน 15 แล้วเดินต่อ']],
+    choicesEn: [['review', 'Review drill · gain +1 attack power regardless of result'], ['coins', 'Take 15 gold and move on']]
+  },
+  {
+    id: 'machine',
+    title: 'เครื่องจักรชำรุด',
+    titleEn: 'Damaged Supply Machine',
+    text: 'ซ่อมเครื่องส่งเสบียงเพื่อเตรียมรับศัตรู',
+    textEn: 'Repair the supply unit to recover before the next fight.',
+    choices: [['repair', 'จ่าย 20 เหรียญ · ฟื้น HP 35'], ['leave', 'เดินต่อ']],
+    choicesEn: [['repair', 'Pay 20 gold · restore 35 HP'], ['leave', 'Continue']]
+  },
+  {
+    id: 'traveler',
+    title: 'นักเดินทางบาดเจ็บ',
+    titleEn: 'Injured Traveler',
+    text: 'แบ่งชุดซ่อมสนามให้ผู้เดินทาง แล้วรับเครื่องมือของเขา',
+    textEn: 'Share a field repair kit and receive a relic in return.',
+    choices: [['help', 'ใช้ชุดซ่อม 1 ชิ้น · รับไอเทมติดตัว'], ['leave', 'เดินต่อ']],
+    choicesEn: [['help', 'Use 1 repair kit · gain a relic'], ['leave', 'Continue']]
+  }
 ];
+const NORMAL_ENEMIES = [
+  ['glitch', 'ดาต้ากลิตช์', 'Data Glitch'],
+  ['fragment', 'โค้ดแฟรกเมนต์', 'Code Fragment'],
+  ['corruptor', 'บิตคอร์รัปเตอร์', 'Bit Corruptor'],
+  ['nullptr', 'นัลล์พอยน์เตอร์', 'Null Pointer'],
+  ['byte_drone', 'ไบต์โดรน', 'Byte Drone'],
+  ['overflow', 'สแต็กโอเวอร์โฟลว์', 'Stack Overflow'],
+  ['signal_wraith', 'ซิกแนลเรธ', 'Signal Wraith']
+];
+const BOSS_ENEMIES = [
+  ['quantum_sentry', 'ควอนตัมเซนทรี', 'Quantum Sentry'],
+  ['entropy_lord', 'เจ้าแห่งเอนโทรปี', 'Lord of Entropy'],
+  ['void_architect', 'สถาปนิกแห่งความว่าง', 'Void Architect'],
+  ['protocol_colossus', 'โปรโตคอลโคลอสซัส', 'Protocol Colossus'],
+  ['singularity_core', 'แกนซิงกูลาริตี', 'Singularity Core']
+];
+const BOSS_STATS = {
+  quantum_sentry: { hp: 150, damage: 18, armor: 3, speed: 1 },
+  entropy_lord: { hp: 148, damage: 17, armor: 2, speed: 1.1 },
+  void_architect: { hp: 145, damage: 17, armor: 3, speed: 1 },
+  protocol_colossus: { hp: 180, damage: 14, armor: 5, impactMultiplier: 0.7 },
+  singularity_core: { hp: 155, damage: 18, armor: 3, speed: 1 }
+};
+function localizeEvent(eventDef, language) {
+  if (!eventDef) return null;
+  const isEn = language === 'en';
+  return {
+    id: eventDef.id,
+    title: isEn && eventDef.titleEn ? eventDef.titleEn : eventDef.title,
+    text: isEn && eventDef.textEn ? eventDef.textEn : eventDef.text,
+    choices: clone(isEn && eventDef.choicesEn ? eventDef.choicesEn : eventDef.choices)
+  };
+}
+function localizeEnemyName(sprite, { boss = false, elite = false } = {}, language = 'th') {
+  const pool = boss ? BOSS_ENEMIES : NORMAL_ENEMIES;
+  const entry = pool.find(([id]) => id === sprite);
+  const isEn = language === 'en';
+  const base = entry ? (isEn ? entry[2] : entry[1]) : (boss ? (isEn ? 'Measure Guardian' : 'ผู้พิทักษ์มาตรวัด') : (isEn ? 'Drift Unit' : 'หน่วยข้อมูลคลาดเคลื่อน'));
+  if (!elite) return base;
+  return isEn ? `Elite · ${base}` : `อีลิต · ${base}`;
+}
 export function seeded(seed) {
   let value = 2166136261;
   for (const c of String(seed)) value = Math.imul(value ^ c.charCodeAt(0), 16777619);
@@ -144,7 +239,9 @@ export function makeQuestion(topic, key, reviewPair = null, language = 'th') {
   } else if (format === 'word-problem') {
     const contexts = {
       length: 'A hiking trail is', mass: 'A package has a mass of', time: 'A machine runs for',
-      area: 'A garden covers', volume: 'A container holds', speed: 'A vehicle travels at'
+      area: 'A garden covers', volume: 'A container holds', speed: 'A vehicle travels at',
+      current: 'An electric circuit carries', temperature: 'A sensor reads',
+      amount: 'A sample contains', luminous: 'A light source has luminous intensity'
     };
     question.text = `${contexts[topic]} ${input} ${from[0]}. Convert this to ${to[0]}. What is the result?`;
     question.explanation = `${input} ${from[0]} = ${formatted(toValue)} ${to[0]}.`;
@@ -160,6 +257,135 @@ export function makeQuestion(topic, key, reviewPair = null, language = 'th') {
     question.explanation = `${input} ${from[0]} × ${formatted(from[1] / to[1])} = ${formatted(toValue)} ${to[0]}.`;
   }
   return question;
+}
+
+// This offline encounter generator is deliberately separate from makeQuestion and
+// makeQuestionFromSelection, whose AI-only format contracts remain unchanged.
+export function makeOfflineVisualQuestion(topic, key, language = 'th', requestedFormat = '') {
+  const units = UNITS[topic];
+  if (!units) throw new Error(`Unknown question topic: ${topic}`);
+  const rng = seeded(`${QUESTION_RULESET}:${key}:offline-visual`);
+  const isEn = language === 'en';
+  const format = requestedFormat || (topic === 'speed' && rng() < 0.35 ? 'motion-trip' : 'diagram-math');
+
+  if (format === 'motion-trip') {
+    if (topic !== 'speed') return null;
+    const distanceKm = pick([3, 4, 6, 8, 12, 15], rng);
+    const outboundMinutes = pick([8, 10, 12, 15, 18], rng);
+    const returnMinutes = pick([10, 12, 15, 20, 24], rng);
+    const totalDistance = distanceKm * 2;
+    const totalMinutes = outboundMinutes + returnMinutes;
+    const answer = totalDistance * 60 / totalMinutes;
+    const numeric = numericOptions(answer, rng);
+    if (!numeric) return null;
+    return {
+      text: isEn
+        ? `A route is ${distanceKm} km each way. The outbound trip takes ${outboundMinutes} min and the return takes ${returnMinutes} min. What is the average speed for the whole trip?`
+        : `เดินทางไปกลับระยะทางขาละ ${distanceKm} km ใช้เวลาไป ${outboundMinutes} นาที และกลับ ${returnMinutes} นาที ความเร็วเฉลี่ยตลอดทริปเป็นเท่าไร?`,
+      options: numeric.options,
+      correct: numeric.correct,
+      pair: ['km', 'km/h'],
+      explanation: isEn
+        ? `Total distance = ${totalDistance} km; total time = ${totalMinutes} min = ${normalize(totalMinutes / 60)} h; average speed = ${numeric.value} km/h.`
+        : `ระยะทางรวม = ${totalDistance} km; เวลารวม = ${totalMinutes} นาที = ${normalize(totalMinutes / 60)} h; ความเร็วเฉลี่ย = ${numeric.value} km/h`,
+      format: 'motion-trip',
+      motionTrip: { distanceKm, outboundMinutes, returnMinutes },
+      source: 'offline'
+    };
+  }
+
+  if (format !== 'diagram-math') return null;
+  const from = pick(units, rng);
+  const to = pick(units.filter(unit => unit !== from), rng);
+  const comparisonFrom = pick(units.filter(unit => unit !== from && unit !== to), rng);
+  if (!comparisonFrom) return null;
+  const value = pick([1, 2, 3, 5, 8, 10], rng);
+  const comparisonValue = pick([1, 2, 4, 6, 10], rng);
+  const operation = rng() < 0.5 ? 'add' : 'difference';
+  const first = value * from[1] / to[1];
+  const second = comparisonValue * comparisonFrom[1] / to[1];
+  const answer = operation === 'add' ? first + second : Math.abs(first - second);
+  const numeric = numericOptions(answer, rng);
+  if (!numeric) return null;
+  const operator = operation === 'add' ? '+' : '−';
+  const operationName = operation === 'add' ? (isEn ? 'sum' : 'ผลรวม') : (isEn ? 'difference' : 'ผลต่าง');
+  return {
+    text: isEn
+      ? `The diagram shows A = ${value} ${from[0]} and B = ${comparisonValue} ${comparisonFrom[0]}. Convert both to ${to[0]}, then find their ${operationName}.`
+      : `จากแผนภาพ A = ${value} ${from[0]} และ B = ${comparisonValue} ${comparisonFrom[0]} แปลงทั้งคู่เป็น ${to[0]} แล้วหาค่า${operationName}`,
+    options: numeric.options,
+    correct: numeric.correct,
+    pair: [from[0], to[0]],
+    explanation: isEn
+      ? `A = ${normalize(first)} ${to[0]}; B = ${normalize(second)} ${to[0]}; ${operationName} = ${numeric.value} ${to[0]}.`
+      : `A = ${normalize(first)} ${to[0]}; B = ${normalize(second)} ${to[0]}; ${operationName} = ${numeric.value} ${to[0]}`,
+    format: 'diagram-math',
+    diagram: {
+      first: { value, unit: from[0] },
+      second: { value: comparisonValue, unit: comparisonFrom[0] },
+      operator,
+      targetUnit: to[0]
+    },
+    source: 'offline'
+  };
+}
+
+function makeQuestionInFormats(topic, key, reviewPair, language, formats) {
+  for (let attempt = 0; attempt < 64; attempt++) {
+    const variantKey = `${key}:format:${attempt}`;
+    const question = makeQuestion(topic, variantKey, reviewPair, language);
+    if (formats.includes(question.format)) return { key: variantKey, question };
+  }
+  return { key, question: makeQuestion(topic, key, reviewPair, language) };
+}
+
+export function getBossMechanic(enemy, language = 'th') {
+  if (!enemy?.boss) return null;
+  const isEn = language === 'en';
+  const phase2 = enemy.hp <= enemy.maxHp / 2;
+  const messages = {
+    quantum_sentry: [
+      ['อ่านจังหวะการโจมตีถัดไป', 'Telegraphs each next attack'],
+      ['ระยะที่ 2: เกราะเพิ่ม 2; สกิลเจาะเกราะข้ามเกราะได้', 'Phase 2: +2 armor; Pierce bypasses armor']
+    ],
+    entropy_lord: [
+      ['แรงโจมตีเพิ่มขึ้นทุกครั้งที่สาม', 'Heavy strike every third response'],
+      ['ระยะที่ 2: ทุกการโจมตีครั้งที่สองสร้างความเสียหายเพิ่ม 6', 'Phase 2: every second response deals +6 damage']
+    ],
+    void_architect: [
+      ['สลับรูปแบบโจทย์แปลงหน่วย', 'Varies conversion question formats'],
+      ['ระยะที่ 2: เน้นโจทย์เปรียบเทียบ ย้อนกลับ และแผนภาพ', 'Phase 2: favors compare, reverse, and diagram questions']
+    ],
+    protocol_colossus: [
+      ['เกราะหนา แต่แรงโจมตีต่ำ; สลับการโจมตีเบาและหนัก', 'High armor, lower impact, alternating light and heavy hits'],
+      ['ระยะ 2: คงเกราะสูงไว้ แต่ลดแรงโจมตีลงอีก', 'Phase 2: keeps its armor and lowers its impact further']
+    ],
+    singularity_core: [
+      ['ทุกการโจมตีครั้งที่สามหนักขึ้น', 'Heavy strike every third response'],
+      ['ระยะที่ 2: พลังโจมตีเพิ่มขึ้นทุกครั้งที่โจมตี', 'Phase 2: attack power escalates after each strike']
+    ]
+  }[enemy.sprite] || [['สัญญาณบอสไม่ทราบชนิด', 'Unknown boss signal'], ['สัญญาณบอสไม่ทราบชนิด', 'Unknown boss signal']];
+  return {
+    phase2,
+    label: isEn ? (phase2 ? 'PHASE 2' : 'PHASE 1') : (phase2 ? 'ระยะ 2' : 'ระยะ 1'),
+    text: messages[phase2 ? 1 : 0][isEn ? 1 : 0],
+    armor: enemy.armor + (enemy.sprite === 'quantum_sentry' && phase2 ? 2 : 0),
+    impactMultiplier: enemy.sprite === 'protocol_colossus' && phase2
+      ? Math.max(0.45, (enemy.impactMultiplier ?? enemy.speed ?? 1) - 0.15)
+      : (enemy.impactMultiplier ?? enemy.speed ?? 1)
+  };
+}
+
+export function classifyDistractor(chosen, correct) {
+  if (!Number.isFinite(chosen) || !Number.isFinite(correct) || correct === 0) return { type: 'near_miss', ratio: null, power: 0 };
+  const ratio = chosen / correct;
+  const power = Math.round(Math.log10(Math.abs(ratio)));
+  const scale = 10 ** power;
+  if (power !== 0 && Number.isFinite(scale) && Math.abs(Math.abs(ratio) / scale - 1) <= 0.04) {
+    return { type: 'scale_power', ratio, power };
+  }
+  if (Math.abs(ratio) >= 3 || Math.abs(ratio) <= 1 / 3) return { type: 'direction_or_magnitude', ratio, power: 0 };
+  return { type: 'near_miss', ratio, power: 0 };
 }
 export function makeQuestionFromSelection(topic, selection, rng = seeded(`${QUESTION_RULESET}:${topic}:${JSON.stringify(selection)}:options`)) {
   if (selection?.format === 'motion-trip') {
@@ -298,15 +524,23 @@ export function qteGrade(progress, timedOut = false) {
   return distance <= QTE.perfect ? 'PERFECT' : distance <= QTE.good ? 'GOOD' : 'BAD';
 }
 export class Expedition {
-  constructor({ seed, topic = 'length', ranked = false, dateKey = '', now = Date.now(), language = 'th' }) {
+  constructor({ seed, topic = 'length', ranked = false, dateKey = '', now = Date.now(), language = 'th', challenge = false }) {
     if (!(topic in TOPICS)) throw new Error('Unknown topic');
+    const lang = language === 'en' ? 'en' : 'th';
     this.s = {
-      version: RULESET, seed, topic, ranked, dateKey, language: language === 'en' ? 'en' : 'th', startedAt: now, phase: 'map',
+      version: RULESET, seed, topic, ranked, dateKey, language: lang, startedAt: now, phase: 'map', challenge: challenge === true,
       hp: 120, maxHp: 120, gold: 0, kits: 1, bonus: 0, skills: ['heavy', 'pierce', 'mend', 'focus'],
       levels: {}, cooldowns: {}, relics: [], map: makeMap(seed), current: null, history: [],
-      questionNumber: 0, questionKey: null, questionReviewPair: null, correct: 0, total: 0, mistakes: [], seenEvents: [], log: 'เลือกห้องแรกเพื่อเริ่มการเดินทาง',
+      questionNumber: 0, questionKey: null, questionReviewPair: null, questionReviewSource: '', questionMode: '', reviewCursor: 0, masteredCount: 0, masteredPriorMistakes: [],
+      correct: 0, total: 0, mistakes: [], seenEvents: [],
+      diagnostics: { total: 0, counts: { scale_power: 0, direction_or_magnitude: 0, near_miss: 0 }, byPair: {} },
+      currentStreak: 0, bestStreak: 0,
+      log: lang === 'en' ? 'Choose the first room to begin your route' : 'เลือกห้องแรกเพื่อเริ่มการเดินทาง',
       enemy: null, question: null, selected: null, turn: 'player', ward: 0, rewards: [], result: null
     };
+  }
+  _t(th, en) {
+    return this.s.language === 'en' ? en : th;
   }
   static restore(snapshot) {
     const s = clone(snapshot);
@@ -316,7 +550,9 @@ export class Expedition {
       throw new Error('Incompatible expedition save');
     }
     const expectedIds = makeMap(s.seed).map(n => n.id);
-    const validPair = pair => Array.isArray(pair) && pair.length === 2 && pair[0] !== pair[1] && pair.every(id => UNITS[s.topic].some(u => u[0] === id));
+    const validPair = pair => Array.isArray(pair) && pair.length === 2 && pair[0] !== pair[1] && (
+      pair.every(id => UNITS[s.topic].some(u => u[0] === id)) || (s.topic === 'speed' && pair[0] === 'km' && pair[1] === 'km/h')
+    );
     if (s.map.some((n, i) => !n || n.id !== expectedIds[i] || !ROOMS[n.type] || !Array.isArray(n.next) || n.next.some(id => !expectedIds.includes(id))) ||
         !Array.isArray(s.history) || s.history.some(id => !expectedIds.includes(id)) ||
         !Array.isArray(s.relics) || s.relics.some(id => !RELICS[id]) ||
@@ -331,6 +567,21 @@ export class Expedition {
     const game = Object.create(Expedition.prototype);
     game.s = s;
     game.s.language = s.language === 'en' ? 'en' : 'th';
+    game.s.questionMode = typeof s.questionMode === 'string' ? s.questionMode : '';
+    game.s.diagnostics = Expedition.normalizeDiagnostics(s.diagnostics);
+    game.s.currentStreak = Number.isInteger(s.currentStreak) && s.currentStreak >= 0 ? s.currentStreak : 0;
+    game.s.bestStreak = Number.isInteger(s.bestStreak) && s.bestStreak >= 0 ? s.bestStreak : 0;
+    game.s.masteredCount = Number.isInteger(s.masteredCount) && s.masteredCount >= 0 ? s.masteredCount : 0;
+    game.s.reviewCursor = Number.isInteger(s.reviewCursor) && s.reviewCursor >= 0 ? s.reviewCursor : 0;
+    game.s.challenge = s.challenge === true;
+    game.s.questionReviewSource = ['prior', 'current'].includes(s.questionReviewSource) ? s.questionReviewSource : '';
+    game.s.masteredPriorMistakes = Array.isArray(s.masteredPriorMistakes) ? s.masteredPriorMistakes.filter(validPair).map(pair => [...pair]) : [];
+    if (s.question && s.questionKey) {
+      const visualQuestion = ['diagram-math', 'motion-trip'].includes(game.s.questionMode)
+        ? makeOfflineVisualQuestion(s.topic, s.questionKey, game.s.language, game.s.questionMode)
+        : null;
+      s.question = visualQuestion || makeQuestion(s.topic, s.questionKey, s.questionReviewPair, game.s.language);
+    }
     // Leaving a timed QTE cannot reset it or preserve ranked eligibility.
     game.s.ranked = false;
     if (s.phase === 'qte') game.resolve('BAD');
@@ -342,7 +593,38 @@ export class Expedition {
     const nextLanguage = language === 'en' ? 'en' : 'th';
     if (s.language === nextLanguage) return;
     s.language = nextLanguage;
-    if (s.question && s.questionKey) s.question = makeQuestion(s.topic, s.questionKey, s.questionReviewPair, s.language);
+    if (s.question && s.questionKey) {
+      const visualQuestion = ['diagram-math', 'motion-trip'].includes(s.questionMode)
+        ? makeOfflineVisualQuestion(s.topic, s.questionKey, s.language, s.questionMode)
+        : null;
+      s.question = visualQuestion || makeQuestion(s.topic, s.questionKey, s.questionReviewPair, s.language);
+    }
+    if (s.enemy) s.enemy.name = localizeEnemyName(s.enemy.sprite, { boss: s.enemy.boss, elite: s.enemy.elite }, s.language);
+    if (s.event) {
+      const def = EVENTS.find(item => item.id === s.event.id);
+      if (def) s.event = localizeEvent(def, s.language);
+    }
+  }
+  static normalizeDiagnostics(value) {
+    const types = ['scale_power', 'direction_or_magnitude', 'near_miss'];
+    const out = { total: 0, counts: { scale_power: 0, direction_or_magnitude: 0, near_miss: 0 }, byPair: {} };
+    if (!value || typeof value !== 'object' || Array.isArray(value)) return out;
+    out.total = Number.isFinite(value.total) && value.total >= 0 ? Math.floor(value.total) : 0;
+    for (const type of types) {
+      const count = value.counts?.[type];
+      out.counts[type] = Number.isFinite(count) && count >= 0 ? Math.floor(count) : 0;
+    }
+    if (value.byPair && typeof value.byPair === 'object' && !Array.isArray(value.byPair)) {
+      for (const [pair, counts] of Object.entries(value.byPair)) {
+        if (!counts || typeof counts !== 'object' || Array.isArray(counts)) continue;
+        out.byPair[pair] = { total: 0, scale_power: 0, direction_or_magnitude: 0, near_miss: 0 };
+        for (const type of ['total', ...types]) {
+          const count = counts[type];
+          out.byPair[pair][type] = Number.isFinite(count) && count >= 0 ? Math.floor(count) : 0;
+        }
+      }
+    }
+    return out;
   }
   node() { return this.s.map.find(n => n.id === this.s.current); }
   available() {
@@ -363,17 +645,17 @@ export class Expedition {
       const boss = node.type === 'boss';
       const elite = node.type === 'elite';
       const rng = seeded(`${s.seed}:enemy:${id}`);
-      const sprite = boss ? 'quantum_sentry' : pick(['glitch', 'fragment', 'corruptor', 'byte_drone'], rng);
-      const hp = boss ? 150 : Math.round((38 + node.row * 6) * (elite ? 1.45 : 1));
-      s.enemy = { name: boss ? 'ผู้พิทักษ์มาตรวัด' : elite ? 'หน่วยพิฆาตชั้นสูง' : 'หน่วยข้อมูลคลาดเคลื่อน', sprite, hp, maxHp: hp, damage: boss ? 18 : 7 + node.row, armor: boss ? 3 : elite ? 4 : 1, attacks: 0, boss, elite };
+      const sprite = boss ? pick(BOSS_ENEMIES, rng)[0] : pick(NORMAL_ENEMIES, rng)[0];
+      const stats = boss ? BOSS_STATS[sprite] : { hp: Math.round((38 + node.row * 6) * (elite ? 1.45 : 1)), damage: 7 + node.row, armor: elite ? 4 : 1, speed: 1 };
+      s.enemy = { name: localizeEnemyName(sprite, { boss, elite }, s.language), sprite, ...stats, maxHp: stats.hp, attacks: 0, phase2AtAttack: null, boss, elite };
       s.turn = 'player';
       s.phase = 'skill';
-      s.log = 'เลือกสกิล แล้วใช้ความรู้เพื่อกำหนดผลของท่า';
+      s.log = this._t('เลือกสกิล แล้วใช้ความรู้เพื่อกำหนดผลของท่า', 'Choose a skill, then answer to power it');
     } else if (node.type === 'event') {
       const unseen = EVENTS.filter(e => !s.seenEvents.includes(e.id));
       const event = pick(unseen, seeded(`${s.seed}:event:${id}`));
-      if (!event) { this.clear('ไม่พบสัญญาณใหม่ เดินทางต่อ'); return true; }
-      s.event = clone(event);
+      if (!event) { this.clear(this._t('ไม่พบสัญญาณใหม่ เดินทางต่อ', 'No new signal detected; moving on')); return true; }
+      s.event = localizeEvent(event, s.language);
       s.seenEvents.push(event.id);
       s.phase = 'event';
     } else if (node.type === 'treasure') {
@@ -393,23 +675,108 @@ export class Expedition {
   }
   ask(review = false) {
     const s = this.s;
-    const mistakes = [...(s.priorMistakes || []), ...s.mistakes];
-    const revisit = review || (s.questionNumber > 0 && s.questionNumber % 4 === 0);
-    const candidate = revisit && mistakes.length ? mistakes[mistakes.length - 1] : null;
-    const pair = Array.isArray(candidate) && candidate.length === 2 && candidate[0] !== candidate[1] && candidate.every(id => UNITS[s.topic].some(u => u[0] === id)) ? candidate : null;
-    s.questionKey = `${s.seed}:${s.current}:${s.questionNumber++}`;
+    const priorMistakes = Array.isArray(s.priorMistakes) ? s.priorMistakes : [];
+    const currentMistakes = Array.isArray(s.mistakes) ? s.mistakes : [];
+    const reviewable = pair => Array.isArray(pair) && pair.length === 2 && pair[0] !== pair[1]
+      && pair.every(id => UNITS[s.topic].some(unit => unit[0] === id));
+    const candidates = [
+      ...(s.challenge ? [] : priorMistakes.filter(reviewable).map(pair => ({ pair, source: 'prior' }))),
+      ...(s.challenge ? [] : currentMistakes.filter(reviewable).map(pair => ({ pair, source: 'current' })))
+    ];
+    const revisit = !s.challenge && (review || (s.questionNumber > 0 && s.questionNumber % 4 === 0));
+    let candidate = null;
+    if (revisit && candidates.length) {
+      const index = (s.reviewCursor || 0) % candidates.length;
+      s.reviewCursor = index + 1;
+      candidate = candidates[index];
+    }
+    const pair = Array.isArray(candidate?.pair) && candidate.pair.length === 2 && candidate.pair[0] !== candidate.pair[1] && candidate.pair.every(id => UNITS[s.topic].some(u => u[0] === id)) ? candidate.pair : null;
+    const questionNumber = s.questionNumber++;
+    const baseKey = `${s.seed}:${s.current}:${questionNumber}`;
+    s.questionKey = baseKey;
     s.questionReviewPair = pair;
-    s.question = makeQuestion(s.topic, s.questionKey, pair, s.language);
+    s.questionReviewSource = pair ? candidate.source : '';
+    s.questionMode = '';
+    const enemy = s.enemy;
+    const phase2Void = enemy?.sprite === 'void_architect' && enemy.hp <= enemy.maxHp / 2;
+    if (phase2Void && questionNumber % 3 !== 0) {
+      const variant = makeQuestionInFormats(s.topic, baseKey, pair, s.language, ['compare', 'reverse']);
+      s.questionKey = variant.key;
+      s.question = variant.question;
+    } else if ((phase2Void || enemy?.elite || enemy?.boss) && questionNumber % 3 === 0) {
+      const specialFormat = s.topic === 'speed' && questionNumber % 2 === 0 ? 'motion-trip' : 'diagram-math';
+      s.questionMode = specialFormat;
+      s.question = makeOfflineVisualQuestion(s.topic, baseKey, s.language, specialFormat);
+    } else {
+      s.question = makeQuestion(s.topic, s.questionKey, pair, s.language);
+    }
+    if (pair && (s.question?.pair?.[0] !== pair[0] || s.question?.pair?.[1] !== pair[1])) {
+      s.questionReviewPair = null;
+      s.questionReviewSource = '';
+    }
     s.answerCorrect = null;
     s.phase = 'question';
+  }
+  recordDiagnostic(chosen, correct) {
+    const s = this.s;
+    const diagnostic = classifyDistractor(chosen, correct);
+    const normalized = Expedition.normalizeDiagnostics(s.diagnostics);
+    const type = diagnostic.type;
+    const pairKey = s.question.pair.join(' → ');
+    const pair = normalized.byPair[pairKey] || { total: 0, scale_power: 0, direction_or_magnitude: 0, near_miss: 0 };
+    pair.total++;
+    pair[type]++;
+    normalized.total++;
+    normalized.counts[type]++;
+    normalized.byPair[pairKey] = pair;
+    s.diagnostics = normalized;
   }
   answer(index, now = Date.now()) {
     const s = this.s;
     if (s.phase !== 'question' || !Number.isInteger(index) || index < 0 || index > 3) return false;
     const correct = index === s.question.correct;
     s.total++;
-    if (correct) s.correct++;
-    else s.mistakes.push(s.question.pair);
+    if (correct) {
+      s.correct++;
+      s.currentStreak = (s.currentStreak || 0) + 1;
+      s.bestStreak = Math.max(s.bestStreak || 0, s.currentStreak);
+      if (s.questionReviewPair) {
+        const [a, b] = s.questionReviewPair;
+        const removeFirst = list => {
+          if (!Array.isArray(list)) return false;
+          const idx = list.findIndex(p => Array.isArray(p) && p[0] === a && p[1] === b);
+          if (idx === -1) return false;
+          list.splice(idx, 1);
+          return true;
+        };
+        let removed = false;
+        let removedPrior = false;
+        if (s.questionReviewSource === 'prior') {
+          removedPrior = removeFirst(s.priorMistakes);
+          removed = removedPrior;
+        } else if (s.questionReviewSource === 'current') {
+          removed = removeFirst(s.mistakes);
+        } else if (removeFirst(s.mistakes)) {
+          removed = true;
+        } else {
+          removedPrior = removeFirst(s.priorMistakes);
+          removed = removedPrior;
+        }
+        if (removedPrior) {
+          if (!Array.isArray(s.masteredPriorMistakes)) s.masteredPriorMistakes = [];
+          s.masteredPriorMistakes.push([a, b]);
+        }
+        if (removed) {
+          s.masteredCount = (s.masteredCount || 0) + 1;
+        }
+      }
+    } else {
+      s.currentStreak = 0;
+      this.recordDiagnostic(s.question.options[index], s.question.options[s.question.correct]);
+      if (Array.isArray(s.question.pair) && s.question.pair.every(id => UNITS[s.topic].some(unit => unit[0] === id))) {
+        s.mistakes.push([...s.question.pair]);
+      }
+    }
     s.answerCorrect = correct;
     s.answerIndex = index;
     s.continueAt = correct ? now : now + 3000;
@@ -417,7 +784,9 @@ export class Expedition {
       s.lastGrade = correct ? 'GOOD' : 'BAD';
       if (s.eventAction === 'quiz') s.gold += correct ? 30 : 5;
       else s.bonus++;
-      s.feedback = correct ? 'ตอบถูก รับรางวัลแล้ว' : 'ทบทวนวิธีคิด แล้วเดินทางต่อ';
+      s.feedback = correct
+        ? this._t('ตอบถูก รับรางวัลแล้ว', 'Correct — reward granted')
+        : this._t('ทบทวนวิธีคิด แล้วเดินทางต่อ', 'Review the explanation, then continue');
       s.afterFeedback = 'clear';
       s.phase = 'feedback';
     } else if (correct) s.phase = 'qte';
@@ -427,7 +796,19 @@ export class Expedition {
   intentDamage() {
     const e = this.s.enemy;
     if (!e) return 0;
-    return e.damage + (e.boss && e.hp <= e.maxHp / 2 ? 4 : 0) + (e.attacks % 3 === 2 ? 4 : 0);
+    const phase2 = e.boss && e.hp <= e.maxHp / 2;
+    let damage = e.damage + (phase2 ? 4 : 0) + (e.attacks % 3 === 2 ? 4 : 0);
+    if (phase2 && e.sprite === 'entropy_lord' && e.attacks % 2 === 1) damage += 6;
+    if (phase2 && e.sprite === 'singularity_core') {
+      const startedAt = Number.isInteger(e.phase2AtAttack) ? e.phase2AtAttack : e.attacks;
+      damage += Math.max(1, e.attacks - startedAt + 1) * 3;
+    }
+    if (e.sprite === 'protocol_colossus') {
+      const impact = getBossMechanic(e, this.s.language)?.impactMultiplier ?? e.impactMultiplier ?? e.speed ?? 1;
+      damage = Math.round(damage * impact);
+      if (e.attacks % 2 === 1) damage = Math.round(damage * 0.75);
+    }
+    return damage;
   }
   resolve(grade) {
     const s = this.s;
@@ -442,18 +823,21 @@ export class Expedition {
         amount = Math.min(s.maxHp - s.hp, Math.round((skill.power + level * 4) * factors.attack));
         s.hp += amount;
         s.effect = { type: 'heal', amount };
-        s.feedback = `${grade} · ฟื้น HP ${amount}`;
+        s.feedback = `${grade} · ${this._t(`ฟื้น HP ${amount}`, `Restored ${amount} HP`)}`;
       } else if (id === 'focus') {
         s.ward = ({ BAD: 4, GOOD: 7, PERFECT: 9 })[grade] + level * 2;
         s.effect = { type: 'guard', amount: s.ward };
-        s.feedback = `${grade} · ตั้งเกราะรับการโจมตีถัดไป ${s.ward}`;
+        s.feedback = `${grade} · ${this._t(`ตั้งเกราะรับการโจมตีถัดไป ${s.ward}`, `Raised ${s.ward} guard for next hit`)}`;
       } else {
-        amount = Math.max(1, Math.round((skill.power + s.bonus + level * 4) * factors.attack) - (id === 'pierce' ? 0 : s.enemy.armor));
+        const wasPhase2 = s.enemy.boss && s.enemy.hp <= s.enemy.maxHp / 2;
+        const armor = getBossMechanic(s.enemy, s.language)?.armor ?? s.enemy.armor;
+        amount = Math.max(1, Math.round((skill.power + s.bonus + level * 4) * factors.attack) - (id === 'pierce' ? 0 : armor));
         if (grade === 'PERFECT' && s.relics.includes('lens')) amount += 3;
         s.enemy.hp = Math.max(0, s.enemy.hp - amount);
+        if (!wasPhase2 && s.enemy.boss && s.enemy.hp <= s.enemy.maxHp / 2) s.enemy.phase2AtAttack = s.enemy.attacks;
         s.effect = { type: 'strike', amount };
         if (id === 'drain') s.hp = Math.min(s.maxHp, s.hp + Math.floor(amount / 2));
-        s.feedback = `${grade} · ทำความเสียหาย ${amount}`;
+        s.feedback = `${grade} · ${this._t(`ทำความเสียหาย ${amount}`, `Dealt ${amount} damage`)}`;
       }
       if (grade === 'PERFECT' && s.relics.includes('clock')) {
         for (const key of Object.keys(s.cooldowns)) s.cooldowns[key] = Math.max(0, s.cooldowns[key] - 1);
@@ -467,7 +851,7 @@ export class Expedition {
       s.hp = Math.max(0, s.hp - amount);
       s.effect = { type: 'damage', amount };
       s.enemy.attacks++;
-      s.feedback = `${grade} · ได้รับความเสียหาย ${amount}`;
+      s.feedback = `${grade} · ${this._t(`ได้รับความเสียหาย ${amount}`, `Took ${amount} damage`)}`;
       s.afterFeedback = s.hp === 0 ? 'defeat' : 'player';
     }
     s.lastGrade = grade;
@@ -511,7 +895,7 @@ export class Expedition {
     const s = this.s;
     if (!['reward', 'replace'].includes(s.phase)) return false;
     if (s.phase === 'replace' && index !== s.pendingReward) return false;
-    if (index === -1) { this.clear('ข้ามรางวัล'); return true; }
+    if (index === -1) { this.clear(this._t('ข้ามรางวัล', 'Skipped reward')); return true; }
     const reward = s.rewards[index];
     if (!reward) return false;
     if (reward.kind === 'skill' && s.skills.length >= 4) {
@@ -523,14 +907,14 @@ export class Expedition {
     if (reward.kind === 'upgrade') s.levels[reward.id] = (s.levels[reward.id] || 0) + 1;
     if (reward.kind === 'gold') s.gold += reward.amount;
     if (reward.kind === 'heal') s.hp = Math.min(s.maxHp, s.hp + reward.amount);
-    this.clear('รับรางวัลแล้ว เลือกเส้นทางต่อไป');
+    this.clear(this._t('รับรางวัลแล้ว เลือกเส้นทางต่อไป', 'Reward claimed — choose your next route'));
     return true;
   }
   roomAction(action) {
     const s = this.s;
     if (s.phase !== 'room') return false;
     const type = this.node().type;
-    if (action === 'leave') { this.clear('เดินทางต่อ'); return true; }
+    if (action === 'leave') { this.clear(this._t('เดินทางต่อ', 'Moving on')); return true; }
     if (type === 'rest' && action === 'rest') s.hp = Math.min(s.maxHp, s.hp + 36);
     else if (type === 'rest' && s.skills.includes(action)) s.levels[action] = (s.levels[action] || 0) + 1;
     else if (type === 'shop') {
@@ -545,10 +929,10 @@ export class Expedition {
       if (action === 'kit') s.kits++;
       if (action === 'relic') s.relics.push(relic);
       s.purchases = [...(s.purchases || []), `${s.current}:${action}`];
-      s.log = 'ซื้อแล้ว เลือกซื้ออย่างอื่นหรือเดินต่อ';
+      s.log = this._t('ซื้อแล้ว เลือกซื้ออย่างอื่นหรือเดินต่อ', 'Purchased — buy another item or continue');
       return true;
     } else return false;
-    this.clear('เตรียมพร้อมแล้ว เดินทางต่อ');
+    this.clear(this._t('เตรียมพร้อมแล้ว เดินทางต่อ', 'Prepared — moving on'));
     return true;
   }
   eventAction(action) {
@@ -566,7 +950,7 @@ export class Expedition {
       const relic = Object.keys(RELICS).find(id => !s.relics.includes(id));
       if (relic) s.relics.push(relic); else s.gold += 25;
     }
-    this.clear('เหตุการณ์จบแล้ว เดินทางต่อ');
+    this.clear(this._t('เหตุการณ์จบแล้ว เดินทางต่อ', 'Event resolved — moving on'));
     return true;
   }
   useKit() {
